@@ -1,0 +1,295 @@
+package config
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Mapping struct {
+	Prefix     string   `json:"prefix"`
+	TargetURL  string   `json:"target_url"`
+	Active     *bool    `json:"active,omitempty"`
+	Type       string   `json:"type,omitempty"`
+	APIKeyFile string   `json:"api_key_file,omitempty"`
+	APIKey     string   `json:"-"`
+	ID         string   `json:"-"`
+	Target     *url.URL `json:"-"`
+}
+
+type Config struct {
+	Listen   string    `json:"listen,omitempty"`
+	Mappings []Mapping `json:"mappings"`
+	Private  *Private  `json:"private,omitempty"`
+}
+
+// Private enables a directly exposed HTTPS listener restricted to trusted clients.
+type Private struct {
+	PublicOrigin string           `json:"public_origin"`
+	CertFile     string           `json:"cert_file"`
+	KeyFile      string           `json:"key_file"`
+	ClientCIDRs  []string         `json:"client_cidrs"`
+	Host         string           `json:"-"`
+	Networks     []*net.IPNet     `json:"-"`
+	Certificate  *tls.Certificate `json:"-"`
+}
+
+// Load validates the complete configuration before returning a snapshot.
+func Load(path string) (*Config, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if err = rejectDuplicates(b); err != nil {
+		return nil, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	var c Config
+	if err = dec.Decode(&c); err != nil {
+		return nil, err
+	}
+	if err = dec.Decode(new(any)); err != io.EOF {
+		return nil, errors.New("configuration must contain exactly one JSON value")
+	}
+	if c.Listen == "" {
+		c.Listen = "127.0.0.1:8080"
+	}
+	host, port, err := net.SplitHostPort(c.Listen)
+	ip := net.ParseIP(host)
+	if err != nil || ip == nil || ip.IsUnspecified() || ip.IsMulticast() || (c.Private == nil && !ip.IsLoopback()) {
+		return nil, errors.New("invalid or unauthorized listen address")
+	}
+	p, err := strconv.Atoi(port)
+	if err != nil || p < 1 || p > 65535 {
+		return nil, errors.New("invalid listen port")
+	}
+	if c.Private != nil {
+		if err := c.Private.validate(); err != nil {
+			return nil, err
+		}
+	}
+	if len(c.Mappings) == 0 {
+		return nil, errors.New("at least one mapping is required")
+	}
+	for i := range c.Mappings {
+		m := &c.Mappings[i]
+		if err := ValidatePath(m.Prefix); err != nil || m.Prefix == "/" || strings.HasSuffix(m.Prefix, "/") || strings.ContainsAny(m.Prefix, "%?#") {
+			return nil, fmt.Errorf("invalid prefix %q", m.Prefix)
+		}
+		if m.Type == "" {
+			m.Type = "web"
+		}
+		if m.Type != "web" && m.Type != "api" {
+			return nil, errors.New("invalid mapping type")
+		}
+		for j := 0; j < i; j++ {
+			p := c.Mappings[j].Prefix
+			if p == m.Prefix || strings.HasPrefix(p, m.Prefix+"/") || strings.HasPrefix(m.Prefix, p+"/") {
+				return nil, errors.New("overlapping prefixes")
+			}
+		}
+		u, err := url.Parse(m.TargetURL)
+		if err != nil || u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" {
+			return nil, errors.New("invalid target URL")
+		}
+		if u.Hostname() == "" || strings.ContainsAny(u.Hostname(), " /\\%") {
+			return nil, errors.New("invalid target host")
+		}
+		if port := u.Port(); port != "" {
+			n, e := strconv.Atoi(port)
+			if e != nil || n < 1 || n > 65535 {
+				return nil, errors.New("invalid target port")
+			}
+		}
+		if u.Path != "" {
+			if err := ValidatePath(u.EscapedPath()); err != nil {
+				return nil, errors.New("invalid target base path")
+			}
+		}
+		ip := net.ParseIP(u.Hostname())
+		if ip == nil || ip.IsUnspecified() || ip.IsMulticast() || (!ip.IsLoopback() && (c.Private == nil || u.Scheme != "https" || u.Port() == "")) {
+			return nil, errors.New("invalid or unauthorized target")
+		}
+		if m.APIKeyFile != "" {
+			if m.Type != "api" || u.Scheme != "https" {
+				return nil, errors.New("API key requires an HTTPS API mapping")
+			}
+			keyPath := m.APIKeyFile
+			if !filepath.IsAbs(keyPath) {
+				keyPath = filepath.Join(filepath.Dir(path), keyPath)
+			}
+			key, err := readAPIKey(keyPath)
+			if err != nil {
+				return nil, errors.New("invalid API key file")
+			}
+			m.APIKey = key
+		}
+		m.Target = u
+		sum := sha256.Sum256([]byte(m.Prefix))
+		m.ID = hex.EncodeToString(sum[:])
+	}
+	return &c, nil
+}
+
+func readAPIKey(path string) (string, error) {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+		return "", errors.New("invalid key")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	actual, err := f.Stat()
+	if err != nil || !os.SameFile(info, actual) || !actual.Mode().IsRegular() || actual.Mode().Perm()&0077 != 0 {
+		return "", errors.New("invalid key")
+	}
+	b, err := io.ReadAll(io.LimitReader(f, 4097))
+	if err != nil || len(b) == 0 || len(b) > 4096 {
+		return "", errors.New("invalid key")
+	}
+	// RFC 6750 b64token; a single final newline is convenient for secret files.
+	s := strings.TrimSuffix(string(b), "\n")
+	if s == "" {
+		return "", errors.New("invalid key")
+	}
+	padding := false
+	for _, ch := range s {
+		if ch == '=' {
+			padding = true
+			continue
+		}
+		if padding || !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || strings.ContainsRune("-._~+/", ch)) {
+			return "", errors.New("invalid key")
+		}
+	}
+	return s, nil
+}
+
+func (p *Private) validate() error {
+	u, err := url.Parse(p.PublicOrigin)
+	if err != nil || u == nil || u.Scheme != "https" || u.User != nil || u.Hostname() == "" || u.Port() == "" || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return errors.New("invalid private public origin")
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil || port < 1 || port > 65535 {
+		return errors.New("invalid public port")
+	}
+	if len(p.ClientCIDRs) == 0 {
+		return errors.New("client CIDRs required")
+	}
+	for _, s := range p.ClientCIDRs {
+		_, network, err := net.ParseCIDR(s)
+		if err != nil {
+			return errors.New("invalid client CIDR")
+		}
+		p.Networks = append(p.Networks, network)
+	}
+	cert, err := tls.LoadX509KeyPair(p.CertFile, p.KeyFile)
+	if err != nil || len(cert.Certificate) == 0 {
+		return errors.New("invalid TLS certificate or key")
+	}
+	leaf, err := x509.ParseCertificate(cert.Certificate[0])
+	if err != nil || time.Now().Before(leaf.NotBefore) || !time.Now().Before(leaf.NotAfter) || leaf.VerifyHostname(u.Hostname()) != nil {
+		return errors.New("TLS certificate does not match public origin or is expired")
+	}
+	p.Host = u.Host
+	p.Certificate = &cert
+	return nil
+}
+
+// ValidatePath rejects paths whose interpretation can vary across proxies.
+func ValidatePath(raw string) error {
+	if raw == "" || raw[0] != '/' || strings.Contains(raw, "//") || strings.Contains(raw, "\\") {
+		return errors.New("invalid path")
+	}
+	for i := 0; i < len(raw); i++ {
+		if raw[i] == '%' {
+			if i+2 >= len(raw) {
+				return errors.New("invalid escape")
+			}
+			v, err := strconv.ParseUint(raw[i+1:i+3], 16, 8)
+			if err != nil || v == '/' || v == '\\' || v == '%' {
+				return errors.New("ambiguous escape")
+			}
+			i += 2
+		}
+	}
+	decoded, err := url.PathUnescape(raw)
+	if err != nil {
+		return err
+	}
+	for _, c := range decoded {
+		if c < 0x20 || c == 0x7f {
+			return errors.New("control character in path")
+		}
+	}
+	for _, part := range strings.Split(decoded, "/") {
+		if part == "." || part == ".." {
+			return errors.New("dot segment")
+		}
+	}
+	return nil
+}
+
+func rejectDuplicates(b []byte) error {
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.UseNumber()
+	var value func() error
+	value = func() error {
+		t, err := d.Token()
+		if err != nil {
+			return err
+		}
+		delim, ok := t.(json.Delim)
+		if !ok {
+			return nil
+		}
+		switch delim {
+		case '{':
+			seen := map[string]bool{}
+			for d.More() {
+				k, err := d.Token()
+				if err != nil {
+					return err
+				}
+				s, ok := k.(string)
+				if !ok || seen[s] {
+					return errors.New("duplicate or invalid JSON key")
+				}
+				seen[s] = true
+				if err := value(); err != nil {
+					return err
+				}
+			}
+			_, err = d.Token()
+			return err
+		case '[':
+			for d.More() {
+				if err := value(); err != nil {
+					return err
+				}
+			}
+			_, err = d.Token()
+			return err
+		default:
+			return errors.New("invalid JSON")
+		}
+	}
+	return value()
+}

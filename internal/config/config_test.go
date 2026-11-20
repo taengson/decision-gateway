@@ -1,0 +1,140 @@
+package config_test
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"decision-gateway/internal/config"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"math/big"
+	"net"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestPrivateConfig(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), IPAddresses: []net.IP{net.ParseIP("127.0.0.1")}, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	certPath, keyPath := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	if err := os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	base := map[string]any{"listen": "192.0.2.10:8443", "private": map[string]any{"public_origin": "https://127.0.0.1:8443", "cert_file": certPath, "key_file": keyPath, "client_cidrs": []string{"192.0.2.0/24"}}, "mappings": []any{map[string]any{"prefix": "/x", "target_url": "https://198.51.100.1:443"}}}
+	load := func(c map[string]any) error {
+		b, err := json.Marshal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, "config.json")
+		if err = os.WriteFile(path, b, 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, err = config.Load(path)
+		return err
+	}
+	if err := load(base); err != nil {
+		t.Fatalf("valid configuration: %v", err)
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(map[string]any)
+	}{
+		{"wildcard listener", func(c map[string]any) { c["listen"] = "0.0.0.0:8443" }},
+		{"remote plaintext", func(c map[string]any) {
+			c["mappings"].([]any)[0].(map[string]any)["target_url"] = "http://198.51.100.1:443"
+		}},
+		{"DNS target", func(c map[string]any) {
+			c["mappings"].([]any)[0].(map[string]any)["target_url"] = "https://example.com:443"
+		}},
+		{"missing CIDR", func(c map[string]any) { c["private"].(map[string]any)["client_cidrs"] = []string{} }},
+		{"wrong certificate name", func(c map[string]any) { c["private"].(map[string]any)["public_origin"] = "https://example.com:8443" }},
+		{"missing key", func(c map[string]any) { c["private"].(map[string]any)["key_file"] = "missing" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, _ := json.Marshal(base)
+			var c map[string]any
+			if err := json.Unmarshal(b, &c); err != nil {
+				t.Fatal(err)
+			}
+			tc.change(c)
+			if err := load(c); err == nil {
+				t.Fatal("invalid config accepted")
+			}
+		})
+	}
+}
+
+func TestInvalidConfigs(t *testing.T) {
+	for _, s := range []string{
+		`{"mappings":[{"prefix":"/a","target_url":"http://127.0.0.1/"},{"prefix":"/a/b","target_url":"http://127.0.0.1/"}]}`,
+		`{"mappings":[{"prefix":"/a","target_url":"http://127.0.0.1/"},{"prefix":"/a","target_url":"http://127.0.0.1/"}]}`,
+		`{"mappings":[],"mappings":[]}`,
+		`{"mappings":[],"unknown":1}`,
+		`{"mappings":[]} {}`,
+		`{"mappings":[{"prefix":"/a","target_url":"http://example.com/"}]}`,
+		`{"mappings":[{"prefix":"/a","target_url":"http://127.0.0.1/a/../b"}]}`,
+	} {
+		p := filepath.Join(t.TempDir(), "config.json")
+		if err := os.WriteFile(p, []byte(s), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := config.Load(p); err == nil {
+			t.Errorf("accepted %s", s)
+		}
+	}
+}
+
+func TestAPIKeyValidation(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	key := filepath.Join(dir, "key")
+	for _, tc := range []struct {
+		name, value, target, typ string
+		mode                     os.FileMode
+		valid                    bool
+	}{
+		{"valid", "abc-123\n", "https://127.0.0.1:443", "api", 0600, true},
+		{"empty", "", "https://127.0.0.1:443", "api", 0600, false},
+		{"newline", "a\nb", "https://127.0.0.1:443", "api", 0600, false},
+		{"permissions", "abc", "https://127.0.0.1:443", "api", 0644, false},
+		{"plaintext", "abc", "http://127.0.0.1:80", "api", 0600, false},
+		{"web", "abc", "https://127.0.0.1:443", "web", 0600, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(key, []byte(tc.value), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(key, tc.mode); err != nil {
+				t.Fatal(err)
+			}
+			data := fmt.Sprintf(`{"mappings":[{"prefix":"/api","target_url":%q,"type":%q,"api_key_file":"key"}]}`, tc.target, tc.typ)
+			if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := config.Load(path)
+			if (err == nil) != tc.valid {
+				t.Fatalf("load: %v", err)
+			}
+		})
+	}
+}

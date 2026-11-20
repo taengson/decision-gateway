@@ -1,0 +1,116 @@
+package relay
+
+import (
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"decision-gateway/internal/config"
+)
+
+func within(path, prefix string) bool {
+	return prefix == "" || prefix == "/" || path == prefix || strings.HasPrefix(path, prefix+"/")
+}
+
+func rewriteWebResponse(resp *http.Response, m *config.Mapping, private *config.Private) error {
+	locations := resp.Header.Values("Location")
+	if len(locations) > 1 {
+		return errors.New("invalid redirect")
+	}
+	if len(locations) == 1 {
+		ref, err := url.Parse(locations[0])
+		if err != nil || ref.User != nil || ref.Opaque != "" {
+			return errors.New("invalid redirect")
+		}
+		if ref.Path != "" {
+			path := ref.EscapedPath()
+			if !strings.HasPrefix(path, "/") {
+				path = "/" + path
+			}
+			if config.ValidatePath(path) != nil {
+				return errors.New("invalid redirect")
+			}
+		}
+		dest := resp.Request.URL.ResolveReference(ref)
+		if config.ValidatePath(dest.EscapedPath()) != nil {
+			return errors.New("invalid redirect")
+		}
+		base := strings.TrimSuffix(m.Target.EscapedPath(), "/")
+		var publicPath string
+		if strings.EqualFold(dest.Scheme, m.Target.Scheme) && strings.EqualFold(dest.Host, m.Target.Host) && within(dest.EscapedPath(), base) {
+			publicPath = m.Prefix + strings.TrimPrefix(dest.EscapedPath(), base)
+		} else if private != nil && strings.EqualFold(dest.Scheme, "https") && strings.EqualFold(dest.Host, private.Host) && within(dest.EscapedPath(), m.Prefix) {
+			publicPath = dest.EscapedPath()
+		} else {
+			return errors.New("invalid redirect")
+		}
+		if dest.ForceQuery || dest.RawQuery != "" {
+			publicPath += "?" + dest.RawQuery
+		}
+		if dest.Fragment != "" {
+			publicPath += "#" + dest.EscapedFragment()
+		}
+		resp.Header.Set("Location", publicPath)
+	}
+	cookies := resp.Header.Values("Set-Cookie")
+	resp.Header.Del("Set-Cookie")
+	for _, raw := range cookies {
+		if rewritten, ok := rewriteCookie(raw, resp.Request.URL.Path, m); ok {
+			resp.Header.Add("Set-Cookie", rewritten)
+		}
+	}
+	return nil
+}
+
+func rewriteCookie(raw, requestPath string, m *config.Mapping) (string, bool) {
+	parsed := (&http.Response{Header: http.Header{"Set-Cookie": []string{raw}}}).Cookies()
+	if len(parsed) != 1 || parsed[0].Valid() != nil || strings.HasPrefix(parsed[0].Name, "__Host-") {
+		return "", false
+	}
+	cookie := parsed[0]
+	parts := strings.Split(raw, ";")
+	domains, paths := 0, 0
+	for _, part := range parts[1:] {
+		name, _, _ := strings.Cut(strings.TrimSpace(part), "=")
+		switch strings.ToLower(name) {
+		case "domain":
+			domains++
+		case "path":
+			paths++
+		}
+	}
+	if domains > 1 || paths > 1 {
+		return "", false
+	}
+	path := cookie.Path
+	if path == "" {
+		path = "/"
+		if i := strings.LastIndex(requestPath, "/"); i > 0 {
+			path = requestPath[:i]
+		}
+	}
+	if config.ValidatePath(path) != nil || strings.Contains(path, "%") {
+		return "", false
+	}
+	base := strings.TrimSuffix(m.Target.Path, "/")
+	switch {
+	case within(path, m.Prefix):
+	case path == "/":
+		path = m.Prefix
+	case within(path, base):
+		path = m.Prefix + strings.TrimPrefix(path, base)
+	default:
+		return "", false
+	}
+	out := []string{strings.TrimSpace(parts[0])}
+	for _, part := range parts[1:] {
+		name, _, _ := strings.Cut(strings.TrimSpace(part), "=")
+		if strings.EqualFold(name, "domain") || strings.EqualFold(name, "path") {
+			continue
+		}
+		out = append(out, strings.TrimSpace(part))
+	}
+	out = append(out, "Path="+path)
+	return strings.Join(out, "; "), true
+}

@@ -1,0 +1,206 @@
+package relay
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"log"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"strings"
+	"time"
+
+	"decision-gateway/internal/config"
+	"decision-gateway/internal/routing"
+)
+
+type Gateway struct {
+	mappings     []config.Mapping
+	transport    *http.Transport
+	apiTransport *http.Transport
+	slots        chan struct{}
+	private      *config.Private
+}
+
+func New(c *config.Config) *Gateway {
+	t := &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 3 * time.Second}).DialContext, TLSHandshakeTimeout: 3 * time.Second, ResponseHeaderTimeout: 15 * time.Second}
+	apiTransport := t.Clone()
+	apiTransport.ResponseHeaderTimeout = 120 * time.Second
+	// Avoid replaying POST requests on reused connections, including those with
+	// idempotency headers, by opening a fresh connection for every request.
+	t.DisableKeepAlives = true
+	apiTransport.DisableKeepAlives = true
+	return &Gateway{mappings: append([]config.Mapping(nil), c.Mappings...), transport: t, apiTransport: apiTransport, slots: make(chan struct{}, 16), private: c.Private}
+}
+
+func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		http.Error(w, "internal error", 500)
+		return
+	}
+	id := hex.EncodeToString(b[:])
+	w.Header().Set("X-Request-ID", id)
+	serverID := "-"
+	status := 200
+	defer func() {
+		log.Printf("request_id=%s server_id=%s status=%d duration=%s", id, serverID, status, time.Since(start))
+	}()
+	fail := func(code int, msg string) { status = code; http.Error(w, msg, code) }
+	if g.private != nil {
+		host, _, err := net.SplitHostPort(r.RemoteAddr)
+		ip := net.ParseIP(host)
+		allowed := false
+		for _, network := range g.private.Networks {
+			if network.Contains(ip) {
+				allowed = true
+				break
+			}
+		}
+		if err != nil || !allowed {
+			fail(http.StatusForbidden, "forbidden")
+			return
+		}
+		if !strings.EqualFold(r.Host, g.private.Host) {
+			fail(http.StatusBadRequest, "bad request")
+			return
+		}
+	}
+	if err := config.ValidatePath(r.URL.EscapedPath()); err != nil || r.Host == "" {
+		fail(400, "bad request")
+		return
+	}
+	if r.Method == http.MethodConnect || r.Method == http.MethodTrace || r.Header.Get("Upgrade") != "" || strings.Contains(strings.ToLower(r.Header.Get("Connection")), "upgrade") {
+		fail(400, "bad request")
+		return
+	}
+	serverID = routing.Decide(r.URL.Path, g.mappings)
+	if serverID == "" {
+		serverID = "-"
+		fail(404, "not found")
+		return
+	}
+	var mapping *config.Mapping
+	for i := range g.mappings {
+		if g.mappings[i].ID == serverID {
+			mapping = &g.mappings[i]
+			break
+		}
+	}
+	if mapping == nil || (mapping.Active != nil && !*mapping.Active) {
+		fail(404, "not found")
+		return
+	}
+	if mapping.Type == "web" && r.URL.Path == mapping.Prefix && (r.Method == "GET" || r.Method == "HEAD") {
+		u := *r.URL
+		u.Path += "/"
+		u.RawPath = ""
+		status = http.StatusPermanentRedirect
+		http.Redirect(w, r, u.String(), status)
+		return
+	}
+	select {
+	case g.slots <- struct{}{}:
+		defer func() { <-g.slots }()
+	default:
+		fail(http.StatusTooManyRequests, "too many requests")
+		return
+	}
+	limit := int64(8 << 20)
+	timeout := 60 * time.Second
+	transport := g.transport
+	if mapping.Type == "api" {
+		limit = 1 << 20
+		timeout = 15 * time.Minute
+		transport = g.apiTransport
+	}
+	if r.ContentLength > limit {
+		fail(http.StatusRequestEntityTooLarge, "request too large")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+	defer cancel()
+	r = r.WithContext(ctx)
+	target := mapping.Target
+	suffix := strings.TrimPrefix(r.URL.Path, mapping.Prefix)
+	rawSuffix := escapedSuffix(r.URL.EscapedPath(), len(mapping.Prefix))
+	base := strings.TrimSuffix(target.Path, "/")
+	rawBase := strings.TrimSuffix(target.EscapedPath(), "/")
+	path := base + suffix
+	rawPath := rawBase + rawSuffix
+	if path == "" {
+		path = "/"
+		rawPath = "/"
+	}
+	proxy := &httputil.ReverseProxy{
+		Transport: transport,
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.Out.URL.Scheme = target.Scheme
+			pr.Out.URL.Host = target.Host
+			pr.Out.URL.Path = path
+			pr.Out.URL.RawPath = rawPath
+			pr.Out.Host = target.Host
+			pr.Out.Header.Del("Forwarded")
+			for k := range pr.Out.Header {
+				if strings.HasPrefix(strings.ToLower(k), "x-forwarded-") {
+					pr.Out.Header.Del(k)
+				}
+			}
+			if g.private != nil {
+				clientIP, _, _ := net.SplitHostPort(pr.In.RemoteAddr)
+				pr.Out.Header.Set("X-Forwarded-For", clientIP)
+				pr.Out.Header.Set("X-Forwarded-Host", g.private.Host)
+				pr.Out.Header.Set("X-Forwarded-Proto", "https")
+			}
+			if mapping.Type == "api" {
+				pr.Out.Header.Del("Cookie")
+				pr.Out.Header.Del("Authorization")
+				if mapping.APIKey != "" {
+					pr.Out.Header.Set("Authorization", "Bearer "+mapping.APIKey)
+				}
+			}
+		},
+		ModifyResponse: func(resp *http.Response) error {
+			status = resp.StatusCode
+			if mapping.Type == "web" {
+				return rewriteWebResponse(resp, mapping, g.private)
+			}
+			if len(resp.Header.Values("Location")) != 0 {
+				return errors.New("redirects are not supported for API")
+			}
+			return nil
+		},
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			code := 502
+			var tooLarge *http.MaxBytesError
+			var netErr net.Error
+			if errors.As(err, &tooLarge) {
+				code = 413
+			} else if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
+				code = 504
+			}
+			status = code
+			http.Error(w, http.StatusText(code), code)
+		},
+		FlushInterval: -1,
+	}
+	proxy.ServeHTTP(w, r)
+}
+
+func escapedSuffix(path string, decodedPrefixLen int) string {
+	decoded := 0
+	for i := 0; i < len(path); i++ {
+		if decoded == decodedPrefixLen {
+			return path[i:]
+		}
+		if path[i] == '%' {
+			i += 2
+		}
+		decoded++
+	}
+	return ""
+}
