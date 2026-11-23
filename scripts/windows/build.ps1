@@ -1,6 +1,9 @@
+param([switch]$Cli, [switch]$Help)
 $ErrorActionPreference = 'Stop'
 $tmp = $null
 try {
+    if ($Help) { Write-Output 'Usage: build.ps1 -Cli (Windows desktop app is not yet supported)'; exit 0 }
+    if (-not $Cli) { throw 'Windows desktop app is not yet supported. Use -Cli to build the gateway CLI.' }
     . (Join-Path $PSScriptRoot 'common.ps1')
     $arch = Get-HostArch
     Assert-GoVersion

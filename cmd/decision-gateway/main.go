@@ -44,7 +44,20 @@ func main() {
 	c, err := config.Load(*path)
 	if err != nil {
 		if reporter != nil {
-			reporter.Lifecycle("check", "invalid_configuration")
+			code := "invalid_configuration"
+			switch err.Error() {
+			case "invalid or unauthorized listen address":
+				code = "invalid_listen"
+			case "invalid or unauthorized target", "invalid target URL", "invalid target host", "invalid target port", "invalid target base path":
+				code = "invalid_target"
+			case "invalid Keychain API key", "invalid Keychain API key reference", "invalid API key file", "multiple API key sources", "API key requires an HTTPS API mapping":
+				code = "invalid_api_key"
+			case "overlapping prefixes":
+				code = "overlapping_prefixes"
+			case "at least one mapping is required":
+				code = "mapping_required"
+			}
+			reporter.Lifecycle("check", code)
 			reporter.Flush()
 		}
 		log.Printf("invalid configuration: %v", err)

@@ -17,14 +17,19 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"decision-gateway/internal/apikey"
+	"decision-gateway/internal/keychain"
 )
 
 type Mapping struct {
 	Prefix     string   `json:"prefix"`
 	TargetURL  string   `json:"target_url"`
+	Criteria   string   `json:"criteria,omitempty"`
 	Active     *bool    `json:"active,omitempty"`
 	Type       string   `json:"type,omitempty"`
 	APIKeyFile string   `json:"api_key_file,omitempty"`
+	APIKeyRef  string   `json:"api_key_ref,omitempty"`
 	APIKey     string   `json:"-"`
 	ID         string   `json:"-"`
 	Target     *url.URL `json:"-"`
@@ -121,11 +126,27 @@ func Load(path string) (*Config, error) {
 			}
 		}
 		ip := net.ParseIP(u.Hostname())
-		if ip == nil || ip.IsUnspecified() || ip.IsMulticast() || (!ip.IsLoopback() && (c.Private == nil || u.Scheme != "https" || u.Port() == "")) {
+		if ip == nil || ip.IsUnspecified() || ip.IsMulticast() || (!ip.IsLoopback() && !ip.IsPrivate() && (c.Private == nil || u.Scheme != "https" || u.Port() == "")) {
 			return nil, errors.New("invalid or unauthorized target")
 		}
+		if m.APIKeyFile != "" && m.APIKeyRef != "" {
+			return nil, errors.New("multiple API key sources")
+		}
+		if m.APIKeyRef != "" {
+			if m.Type != "api" || (u.Scheme != "https" && !ip.IsPrivate()) || len(m.APIKeyRef) != 32 {
+				return nil, errors.New("invalid Keychain API key reference")
+			}
+			if _, err := hex.DecodeString(m.APIKeyRef); err != nil {
+				return nil, errors.New("invalid Keychain API key reference")
+			}
+			key, err := keychain.Read(m.APIKeyRef)
+			if normalized, validationErr := apikey.Normalize(key); err != nil || validationErr != nil || normalized != key {
+				return nil, errors.New("invalid Keychain API key")
+			}
+			m.APIKey = key
+		}
 		if m.APIKeyFile != "" {
-			if m.Type != "api" || u.Scheme != "https" {
+			if m.Type != "api" || (u.Scheme != "https" && !ip.IsPrivate()) {
 				return nil, errors.New("API key requires an HTTPS API mapping")
 			}
 			keyPath := m.APIKeyFile
@@ -163,20 +184,10 @@ func readAPIKey(path string) (string, error) {
 	if err != nil || len(b) == 0 || len(b) > 4096 {
 		return "", errors.New("invalid key")
 	}
-	// RFC 6750 b64token; a single final newline is convenient for secret files.
+	// A single final newline is convenient for secret files.
 	s := strings.TrimSuffix(string(b), "\n")
-	if s == "" {
+	if normalized, err := apikey.Normalize(s); err != nil || normalized != s {
 		return "", errors.New("invalid key")
-	}
-	padding := false
-	for _, ch := range s {
-		if ch == '=' {
-			padding = true
-			continue
-		}
-		if padding || !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || strings.ContainsRune("-._~+/", ch)) {
-			return "", errors.New("invalid key")
-		}
 	}
 	return s, nil
 }

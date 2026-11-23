@@ -21,6 +21,7 @@ func (m *Manager) start(v *version) error {
 	p := &child{done: make(chan struct{}), ready: make(chan struct{}), generation: m.generation, version: v}
 	m.state = Starting
 	m.status = Status{}
+	m.startedAt = time.Time{}
 	m.process = p
 	m.mu.Unlock()
 	p.cmd = exec.Command(m.cli, "-config", filepath.Join(m.dir, v.File), "-events-json", "-parent-stdin")
@@ -67,6 +68,7 @@ func (m *Manager) failedStart(p *child) {
 	if m.process == p {
 		m.process = nil
 		m.state = StartFailed
+		m.startedAt = time.Time{}
 	}
 	m.mu.Unlock()
 	close(p.done)
@@ -88,6 +90,7 @@ func (m *Manager) consume(p *child, out io.ReadCloser) {
 	m.mu.Lock()
 	if m.process == p {
 		m.process = nil
+		m.startedAt = time.Time{}
 		if m.state == Stopping {
 			m.state = Stopped
 		} else if m.state == Starting {

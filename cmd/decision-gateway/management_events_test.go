@@ -39,6 +39,15 @@ func TestManagementEventsAndParentEOF(t *testing.T) {
 	if err := json.Unmarshal(out, &e); err != nil || e.Type != "check" || e.Code != "valid" {
 		t.Fatalf("invalid check event: %s %v", out, err)
 	}
+	invalidConfig := filepath.Join(dir, "invalid.json")
+	if err := os.WriteFile(invalidConfig, []byte(`{"mappings":[{"prefix":"/x","target_url":"http://example.com"}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	invalid := exec.Command(bin, "-config", invalidConfig, "-check", "-events-json")
+	out, err = invalid.Output()
+	if err == nil || json.Unmarshal(out, &e) != nil || e.Type != "check" || e.Code != "invalid_target" {
+		t.Fatalf("invalid configuration check event: %s %v", out, err)
+	}
 	// An already-bound listener must fail without publishing readiness.
 	occupied, err := net.Listen("tcp", address)
 	if err != nil {

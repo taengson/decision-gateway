@@ -3,6 +3,7 @@ module decision-gateway/desktop-app
 go 1.26.0
 
 require (
+	decision-gateway v0.0.0
 	decision-gateway/desktop v0.0.0
 	github.com/wailsapp/wails/v3 v3.1.0
 )
@@ -17,3 +18,5 @@ require (
 )
 
 replace decision-gateway/desktop => ..
+
+replace decision-gateway => ../..

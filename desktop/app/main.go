@@ -1,7 +1,10 @@
 package main
 
 import (
+	"crypto/rand"
 	"embed"
+	"encoding/hex"
+	"errors"
 	"io/fs"
 	"log"
 	"os"
@@ -10,6 +13,8 @@ import (
 	"sync/atomic"
 
 	"decision-gateway/desktop"
+	"decision-gateway/internal/apikey"
+	"decision-gateway/internal/keychain"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -23,9 +28,25 @@ type Service struct {
 	diagCancel func()
 }
 
-func (s *Service) NewConfig() desktop.Config      { return desktop.NewConfig() }
+func (s *Service) NewConfig() desktop.Config { return desktop.NewConfig() }
+func (s *Service) StoreAPIKey(value string) (string, error) {
+	value, err := apikey.Normalize(value)
+	if err != nil {
+		return "", err
+	}
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return "", errors.New("API 키 참조를 생성하지 못했습니다")
+	}
+	ref := hex.EncodeToString(id[:])
+	if err := keychain.Store(ref, value); err != nil {
+		return "", err
+	}
+	return ref, nil
+}
 func (s *Service) Saved() (desktop.Config, error) { return s.manager.Saved() }
 func (s *Service) Status() desktop.Status         { return s.manager.Status() }
+func (s *Service) ViewState() desktop.ViewState   { return s.manager.ViewState() }
 func (s *Service) Import(path, tlsDir string) (desktop.Config, error) {
 	return desktop.Import(path, tlsDir)
 }
@@ -36,6 +57,7 @@ func (s *Service) Check(c desktop.Config) error                 { return s.manag
 func (s *Service) Save(c desktop.Config) error                  { return s.manager.Save(c) }
 func (s *Service) Apply(c desktop.Config, confirmed bool) error { return s.manager.Apply(c, confirmed) }
 func (s *Service) Start() error                                 { return s.manager.Start() }
+func (s *Service) Restart(confirmed bool) error                 { return s.manager.Restart(confirmed) }
 func (s *Service) Stop(confirmed bool) error                    { return s.manager.Stop(confirmed) }
 func (s *Service) Recover(confirmed bool) error                 { return s.manager.Recover(confirmed) }
 

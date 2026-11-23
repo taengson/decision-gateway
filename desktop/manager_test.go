@@ -323,3 +323,172 @@ func TestParentEOF(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// apiConfig is a valid HTTPS API mapping used to build a distinct second version.
+func apiConfig(addr string) Config {
+	return Config{Listen: addr, Mappings: []Mapping{{Prefix: "/api", TargetURL: "https://127.0.0.1:1", Type: "api"}}}
+}
+
+// TestViewStateSeparatesSavedAndRunning proves the four saved/running layers do
+// not conflate: a save-only draft is pending apply and never changes the running
+// service list, and ready/running exposes services of the running version only.
+func TestViewStateSeparatesSavedAndRunning(t *testing.T) {
+	m, e := OpenAt(binary(t), filepath.Join(t.TempDir(), "state"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer m.Shutdown(true)
+	if vs := m.ViewState(); vs.State != NeedsConfig || vs.PendingApply || vs.SavedVersion != "" {
+		t.Fatal(vs)
+	}
+	a := config(freePort(t))
+	if e = m.Save(a); e != nil {
+		t.Fatal(e)
+	}
+	if vs := m.ViewState(); vs.RunningVersion != "" || !vs.PendingApply || vs.SavedVersion == "" || len(vs.Services) != 0 {
+		t.Fatal("saved but never run must show pending apply and no running services", vs)
+	}
+	if vs := m.ViewState(); vs.Recoverable {
+		t.Fatal("never-run save must not be recoverable", vs)
+	}
+	if e = m.Start(); e != nil {
+		t.Fatal(e)
+	}
+	vs := m.ViewState()
+	if vs.State != Running || vs.PendingApply || vs.RunningVersion != vs.SavedVersion || vs.StartedAt == nil || len(vs.Services) != 1 || vs.Services[0].Prefix != "/web" {
+		t.Fatal(vs)
+	}
+	// Saving a different draft must not touch the running version or its services.
+	if e = m.Save(apiConfig(freePort(t))); e != nil {
+		t.Fatal(e)
+	}
+	vs = m.ViewState()
+	if vs.State != Running || !vs.PendingApply || vs.RunningVersion == vs.SavedVersion {
+		t.Fatal("save-only draft must be pending apply without changing running", vs)
+	}
+	if len(vs.Services) != 1 || vs.Services[0].Prefix != "/web" {
+		t.Fatal("running services must reflect the running version, not the save", vs.Services)
+	}
+}
+
+// TestRecoveryOnlyReadyConfirmed shows a save-only version is never a recovery
+// target, and recovery returns to the last version that actually reached ready.
+func TestRecoveryOnlyReadyConfirmed(t *testing.T) {
+	m, e := OpenAt(binary(t), filepath.Join(t.TempDir(), "state"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer m.Shutdown(true)
+	a := config(freePort(t))
+	if e = m.Apply(a, false); e != nil {
+		t.Fatal(e)
+	}
+	if e = m.Save(apiConfig(freePort(t))); e != nil { // save-only draft, never run
+		t.Fatal(e)
+	}
+	if vs := m.ViewState(); vs.Recoverable {
+		t.Fatal("save-only version must not be recoverable", vs)
+	}
+	if e = m.Recover(true); e == nil {
+		t.Fatal("recovered to a non-ready version")
+	}
+	b := apiConfig(freePort(t))
+	if e = m.Apply(b, true); e != nil {
+		t.Fatal(e)
+	}
+	if vs := m.ViewState(); !vs.Recoverable || vs.RunningVersion != vs.SavedVersion {
+		t.Fatal(vs)
+	}
+	if e = m.Recover(true); e != nil {
+		t.Fatal(e)
+	}
+	saved, e := m.Saved()
+	if e != nil || saved.Listen != a.Listen {
+		t.Fatal("recovery must return to the prior ready version", e, saved)
+	}
+}
+
+// TestReadyChainPersistsAcrossReopen verifies the ready chain survives a restart
+// of the manager so recovery still uses a run-confirmed previous version.
+func TestReadyChainPersistsAcrossReopen(t *testing.T) {
+	cli := binary(t)
+	dir := filepath.Join(t.TempDir(), "state")
+	m, e := OpenAt(cli, dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	a := config(freePort(t))
+	b := apiConfig(freePort(t))
+	if e = m.Apply(a, false); e != nil {
+		t.Fatal(e)
+	}
+	if e = m.Apply(b, true); e != nil {
+		t.Fatal(e)
+	}
+	if e = m.Stop(true); e != nil {
+		t.Fatal(e)
+	}
+	if e = m.Shutdown(true); e != nil {
+		t.Fatal(e)
+	}
+	m2, e := OpenAt(cli, dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer m2.Shutdown(true)
+	if vs := m2.ViewState(); !vs.Recoverable {
+		t.Fatal("persisted prev-ready chain lost after reopen", vs)
+	}
+	if e = m2.Recover(true); e != nil {
+		t.Fatal("recovery after reopen failed", e)
+	}
+	if s, e := m2.Saved(); e != nil || s.Listen != a.Listen {
+		t.Fatal("recovered wrong version", e, s)
+	}
+}
+
+// TestRestartRequiresConfirmationAndKeepsVersion proves atomic restart uses a
+// manager operation, confirms interruption, and rebinds the same running version.
+func TestRestartRequiresConfirmationAndKeepsVersion(t *testing.T) {
+	m, e := OpenAt(binary(t), filepath.Join(t.TempDir(), "state"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer m.Shutdown(true)
+	if e = m.Restart(false); e == nil {
+		t.Fatal("restart without a running version allowed")
+	}
+	if e = m.Save(config(freePort(t))); e != nil {
+		t.Fatal(e)
+	}
+	if e = m.Start(); e != nil {
+		t.Fatal(e)
+	}
+	if e = m.Restart(false); e == nil {
+		t.Fatal("restart did not require interruption confirmation")
+	}
+	before := m.ViewState()
+	if e = m.Restart(true); e != nil {
+		t.Fatal(e)
+	}
+	vs := m.ViewState()
+	if vs.State != Running || vs.RunningVersion != before.RunningVersion || vs.RunningVersion != vs.SavedVersion {
+		t.Fatal(vs)
+	}
+}
+
+// TestViewStateNotBlockedByOperationLock proves ViewState uses only the short lock,
+// so status polling is never blocked by an in-flight manager operation.
+func TestViewStateNotBlockedByOperationLock(t *testing.T) {
+	m := &Manager{state: Running}
+	m.op.Lock()
+	done := make(chan ViewState, 1)
+	go func() { done <- m.ViewState() }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		m.op.Unlock()
+		t.Fatal("ViewState blocked on the operation lock")
+	}
+	m.op.Unlock()
+}

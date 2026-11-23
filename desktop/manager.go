@@ -55,14 +55,49 @@ type Status struct {
 	Total, Errors4, Errors5, Dropped uint64
 	DurationTotal                    int64
 }
+
+// ServiceInfo is a non-secret, human-readable view of one running mapping. It
+// intentionally carries no key or certificate content.
+type ServiceInfo struct {
+	Prefix    string `json:"prefix"`
+	Type      string `json:"type"`
+	TargetURL string `json:"target_url"`
+	Active    bool   `json:"active"`
+}
+
+// ViewState is a read-only snapshot obtained under short locks only. It never
+// runs the CLI or waits on a child, so status polling cannot be blocked by an
+// in-flight check, apply, restart, or child shutdown. It separates the layers
+// the plan requires: saved version, actually running version, and whether a
+// save is pending apply or a ready-confirmed recovery is available.
+type ViewState struct {
+	State          State         `json:"state"`
+	RecoveryError  bool          `json:"recovery_error"`
+	StartedAt      *time.Time    `json:"started_at,omitempty"`
+	SavedVersion   string        `json:"saved_version"`
+	RunningVersion string        `json:"running_version"`
+	PendingApply   bool          `json:"pending_apply"`
+	Recoverable    bool          `json:"recoverable"`
+	Services       []ServiceInfo `json:"services"`
+
+	Total, Errors4, Errors5, Dropped uint64
+	DurationTotal                    int64
+	Recent                           []Event
+}
 type version struct {
 	File         string            `json:"file"`
 	Digest       string            `json:"digest"`
 	Fingerprints map[string]string `json:"fingerprints"`
 }
 type manifest struct {
-	Current  *version `json:"current"`
+	Current *version `json:"current"`
+	// Previous is retained for compatibility with older saved state; it is not a
+	// recovery target because a saved version may never have reached ready.
 	Previous *version `json:"previous"`
+	// Ready is the last version confirmed running. PrevReady is the ready version
+	// that immediately preceded it and is the only valid explicit recovery target.
+	Ready     *version `json:"ready,omitempty"`
+	PrevReady *version `json:"prev_ready,omitempty"`
 }
 type child struct {
 	cmd        *exec.Cmd
@@ -84,6 +119,11 @@ type Manager struct {
 	generation uint64
 	status     Status
 	closed     bool
+	// mu-guarded mirrors of manifest/child fields read by ViewState without the
+	// op lock, so polling is never blocked by a long-running manager operation.
+	startedAt   time.Time
+	savedFile   string
+	recoverFile string
 }
 
 // Open holds an advisory single-instance lock until Close. cli must be an absolute bundled executable path.
@@ -128,10 +168,13 @@ func OpenAt(cli, dir string) (*Manager, error) {
 		m.Close()
 		return nil, errors.New("saved state unavailable")
 	}
+	m.mu.Lock()
+	m.syncMirrorsLocked()
+	m.mu.Unlock()
 	return m, nil
 }
 func validManifest(m manifest) bool {
-	for _, v := range []*version{m.Current, m.Previous} {
+	for _, v := range []*version{m.Current, m.Previous, m.Ready, m.PrevReady} {
 		if v != nil && (len(v.File) != 37 || filepath.Base(v.File) != v.File || v.File[32:] != ".json" || !isHex(v.File[:32]) || len(v.Digest) != 64 || !isHex(v.Digest)) {
 			return false
 		}
@@ -146,6 +189,131 @@ func (m *Manager) Status() Status {
 	s.State = m.state
 	s.Recent = append([]Event(nil), s.Recent...)
 	return s
+}
+
+// ViewState returns a read-only snapshot under the short mu lock only. It never
+// acquires the op lock, runs the CLI, or waits on a child, so status polling is
+// never blocked by an in-flight check, save, apply, restart, or child shutdown.
+func (m *Manager) ViewState() ViewState {
+	m.mu.Lock()
+	vs := ViewState{
+		State:         m.state,
+		RecoveryError: m.status.RecoveryError,
+		SavedVersion:  m.savedFile,
+		Recoverable:   m.recoverFile != "",
+		Total:         m.status.Total,
+		Errors4:       m.status.Errors4,
+		Errors5:       m.status.Errors5,
+		Dropped:       m.status.Dropped,
+		DurationTotal: m.status.DurationTotal,
+		Recent:        append([]Event(nil), m.status.Recent...),
+	}
+	var runV *version
+	if m.process != nil {
+		runV = m.process.version
+		vs.RunningVersion = runV.File
+		if !m.startedAt.IsZero() {
+			t := m.startedAt
+			vs.StartedAt = &t
+		}
+	}
+	vs.PendingApply = m.savedFile != "" && vs.RunningVersion != m.savedFile
+	m.mu.Unlock()
+	// Reading the running version file resolves target/prefix only; it performs no
+	// CLI work and touches no secret content, so it stays outside the lock.
+	if runV != nil {
+		if c, e := m.readVersion(runV); e == nil {
+			for _, mp := range c.Mappings {
+				active := true
+				if mp.Active != nil {
+					active = *mp.Active
+				}
+				vs.Services = append(vs.Services, ServiceInfo{Prefix: mp.Prefix, Type: mp.Type, TargetURL: mp.TargetURL, Active: active})
+			}
+		}
+	}
+	return vs
+}
+
+// syncMirrorsLocked refreshes the mu-guarded fields ViewState reads. Callers
+// hold m.mu; manifest itself is only ever mutated while the op lock is held.
+func (m *Manager) syncMirrorsLocked() {
+	m.savedFile = ""
+	if m.manifest.Current != nil {
+		m.savedFile = m.manifest.Current.File
+	}
+	m.recoverFile = ""
+	if m.manifest.PrevReady != nil {
+		m.recoverFile = m.manifest.PrevReady.File
+	}
+	if m.process == nil {
+		m.startedAt = time.Time{}
+	}
+}
+
+// markReady records that v actually reached Running, shifting the ready chain so
+// the previous good version becomes the recovery target. A save-only version is
+// never marked ready, so it can never be mistaken for the last good run.
+func (m *Manager) markReady(v *version) {
+	m.mu.Lock()
+	changed := m.manifest.Ready == nil || m.manifest.Ready.File != v.File
+	if changed {
+		m.manifest.PrevReady = m.manifest.Ready
+		m.manifest.Ready = v
+	}
+	m.startedAt = time.Now()
+	m.syncMirrorsLocked()
+	m.mu.Unlock()
+	if changed {
+		// Best effort: never kill a healthy child because persistence failed.
+		_ = m.persist()
+	}
+}
+
+// startReady starts v and, only when it reaches ready, records it as the current
+// good running version.
+func (m *Manager) startReady(v *version) error {
+	if err := m.start(v); err != nil {
+		return err
+	}
+	m.markReady(v)
+	return nil
+}
+
+// Restart atomically restarts the version that is currently running, rather than
+// chaining Stop/Start in the frontend. It never applies a different saved
+// version (use Apply for that). Confirmation is required while a child runs. If
+// the running version cannot be rebound, the last ready-confirmed version is
+// restored so the gateway is not left down.
+func (m *Manager) Restart(confirmed bool) error {
+	m.op.Lock()
+	defer m.op.Unlock()
+	if m.closed {
+		return errors.New("manager closed")
+	}
+	m.mu.Lock()
+	p := m.process
+	m.mu.Unlock()
+	if p == nil {
+		return errors.New("no running version to restart")
+	}
+	if !confirmed {
+		return errors.New("interruption confirmation required")
+	}
+	v := p.version
+	if !m.unchanged(v) {
+		return errors.New("configuration or referenced file changed")
+	}
+	before := m.manifest
+	m.stop()
+	if m.startReady(v) == nil {
+		return nil
+	}
+	if rp := before.PrevReady; rp != nil && m.unchanged(rp) && m.startReady(rp) == nil {
+		return errors.New("restart failed; previous configuration restored")
+	}
+	m.recoveryFailed()
+	return errors.New("restart failed")
 }
 func (m *Manager) recoveryFailed() {
 	m.mu.Lock()
@@ -239,12 +407,26 @@ func (m *Manager) check(v *version) error {
 	output := &limitedOutput{}
 	cmd.Stdout = output
 	cmd.Stderr = io.Discard
-	if cmd.Run() != nil {
-		return errors.New("configuration check failed")
-	}
+	runErr := cmd.Run()
 	var event Event
-	if output.overflow || json.Unmarshal(output.buf.Bytes(), &event) != nil || event.Version != 1 || event.Type != "check" || event.Code != "valid" || len(event.RunID) != 32 || !isHex(event.RunID) {
+	if output.overflow || json.Unmarshal(output.buf.Bytes(), &event) != nil || event.Version != 1 || event.Type != "check" || len(event.RunID) != 32 || !isHex(event.RunID) {
 		return errors.New("configuration check protocol failed")
+	}
+	if runErr != nil || event.Code != "valid" {
+		switch event.Code {
+		case "invalid_listen":
+			return errors.New("수신 주소를 확인하세요. 비공개 HTTPS 없이 외부 주소를 사용할 수 없습니다")
+		case "invalid_target":
+			return errors.New("대상 URL의 IP 주소, 포트 및 프로토콜을 확인하세요")
+		case "invalid_api_key":
+			return errors.New("API 키 설정 또는 Keychain 접근 권한을 확인하세요")
+		case "overlapping_prefixes":
+			return errors.New("공개 경로가 다른 매핑과 겹칩니다")
+		case "mapping_required":
+			return errors.New("서비스 매핑을 하나 이상 추가하세요")
+		default:
+			return errors.New("설정 검사에 실패했습니다. 공개 경로, HTTPS 및 매핑을 확인하세요")
+		}
 	}
 	return nil
 }
@@ -331,6 +513,7 @@ func (m *Manager) Save(c Config) error {
 	if m.process == nil {
 		m.state = Stopped
 	}
+	m.syncMirrorsLocked()
 	m.mu.Unlock()
 	return nil
 }
@@ -411,13 +594,16 @@ func (m *Manager) Apply(c Config, confirmed bool) error {
 	if running {
 		m.stop()
 	}
-	if e = m.start(v); e != nil {
+	if e = m.startReady(v); e != nil {
 		if running && old != nil {
-			if !m.unchanged(old) || m.start(old) != nil {
+			if !m.unchanged(old) || m.startReady(old) != nil {
 				m.recoveryFailed()
 				return errors.New("start and recovery failed")
 			}
 		}
+		m.mu.Lock()
+		m.syncMirrorsLocked()
+		m.mu.Unlock()
 		return errors.New("start failed")
 	}
 	before := m.manifest
@@ -427,12 +613,18 @@ func (m *Manager) Apply(c Config, confirmed bool) error {
 		m.manifest = before
 		m.stop()
 		if running && old != nil {
-			if !m.unchanged(old) || m.start(old) != nil {
+			if !m.unchanged(old) || m.startReady(old) != nil {
 				m.recoveryFailed()
 			}
 		}
+		m.mu.Lock()
+		m.syncMirrorsLocked()
+		m.mu.Unlock()
 		return errors.New("save failed")
 	}
+	m.mu.Lock()
+	m.syncMirrorsLocked()
+	m.mu.Unlock()
 	return nil
 }
 func (m *Manager) Start() error {
@@ -447,7 +639,7 @@ func (m *Manager) Start() error {
 	if !m.unchanged(m.manifest.Current) {
 		return errors.New("configuration or referenced file changed")
 	}
-	return m.start(m.manifest.Current)
+	return m.startReady(m.manifest.Current)
 }
 func (m *Manager) Stop(confirmed bool) error {
 	m.op.Lock()
@@ -464,36 +656,54 @@ func (m *Manager) Stop(confirmed bool) error {
 	m.stop()
 	return nil
 }
+
+// Recover restores the last ready-confirmed version, never a version that was
+// only saved. It uses PrevReady as the target so a save-only version can never be
+// mistaken for the previous good run.
 func (m *Manager) Recover(confirmed bool) error {
 	m.op.Lock()
 	defer m.op.Unlock()
 	if m.closed {
 		return errors.New("manager closed")
 	}
-	v := m.manifest.Previous
+	v := m.manifest.PrevReady
 	if v == nil || !m.unchanged(v) {
 		m.recoveryFailed()
 		return errors.New("previous configuration unavailable or changed")
 	}
 	m.mu.Lock()
 	running := m.process != nil
+	var left *version
+	if m.process != nil {
+		left = m.process.version
+	}
 	m.mu.Unlock()
 	if running && !confirmed {
 		return errors.New("interruption confirmation required")
 	}
+	before := m.manifest
 	m.stop()
-	if m.start(v) != nil {
+	if m.startReady(v) != nil {
 		m.recoveryFailed()
 		return errors.New("recovery failed")
 	}
-	old := m.manifest
-	m.manifest.Current, m.manifest.Previous = v, m.manifest.Current
+	m.manifest.Current = v
+	m.manifest.Previous = before.Ready
 	if m.persist() != nil {
-		m.manifest = old
+		m.manifest = before
 		m.stop()
+		if left != nil && m.unchanged(left) && m.startReady(left) == nil {
+			m.mu.Lock()
+			m.syncMirrorsLocked()
+			m.mu.Unlock()
+			return errors.New("recovery save failed; previous run restored")
+		}
 		m.recoveryFailed()
 		return errors.New("recovery save failed")
 	}
+	m.mu.Lock()
+	m.syncMirrorsLocked()
+	m.mu.Unlock()
 	return nil
 }
 

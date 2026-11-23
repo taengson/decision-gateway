@@ -83,6 +83,9 @@ func TestUnixScriptContracts(t *testing.T) {
 	}
 	run := func(t *testing.T, f fixture, script string, exit int, extraEnv []string, args ...string) string {
 		t.Helper()
+		if (script == wrapper+"/build.sh" || script == wrapper+"/run.sh") && (len(args) == 0 || args[0] != "--help") {
+			args = append([]string{"--cli"}, args...)
+		}
 		cmd := exec.Command(filepath.Join(f.root, "scripts", script), args...)
 		cmd.Dir = f.cwd
 		cmd.Env = append(os.Environ(), "PATH="+f.binDir+string(os.PathListSeparator)+os.Getenv("PATH"), "RECORD="+f.record, "MOCK_BINARY="+f.mock, "EXPECT_OS="+runtime.GOOS, "EXPECT_ARCH="+runtime.GOARCH)
@@ -119,13 +122,40 @@ func TestUnixScriptContracts(t *testing.T) {
 		}
 	}
 
-	for _, build := range []string{"build-unix.sh", wrapper + "/build.sh"} {
+	t.Run("OS run defaults to desktop", func(t *testing.T) {
+		f := setup(t)
+		out := filepath.Join(f.root, "dist", "desktop", runtime.GOOS+"-"+runtime.GOARCH)
+		if runtime.GOOS == "darwin" {
+			out = filepath.Join(out, "Decision Gateway.app", "Contents", "MacOS")
+		}
+		if err := os.MkdirAll(out, 0755); err != nil {
+			t.Fatal(err)
+		}
+		binary, err := os.ReadFile(f.mock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(out, "decision-gateway-desktop"), binary, 0755); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(filepath.Join(f.root, "scripts", wrapper, "run.sh"))
+		cmd.Env = append(os.Environ(), "RECORD="+f.record)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("desktop launch: %s: %v", output, err)
+		}
+		data, err := os.ReadFile(f.record)
+		if err != nil || string(data) != "\n" {
+			t.Fatalf("unexpected desktop arguments: %q, %v", data, err)
+		}
+	})
+
+	for _, build := range []string{wrapper + "/build.sh"} {
 		t.Run("build and run/"+build, func(t *testing.T) {
 			f := setup(t)
 			out := run(t, f, build, 0, nil)
 			binary := filepath.Join(f.root, "dist", runtime.GOOS+"-"+runtime.GOARCH, "decision-gateway")
 			contains(t, out, binary)
-			for _, script := range []string{"run-unix.sh", wrapper + "/run.sh"} {
+			for _, script := range []string{wrapper + "/run.sh"} {
 				out = run(t, f, script, 0, nil)
 				contains(t, out, "local demo")
 				assertArgs(t, f, "-config", filepath.Join(f.root, "examples", "config.loopback.json"))
@@ -148,7 +178,7 @@ func TestUnixScriptContracts(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(f.cwd, binary), data, 0755); err != nil {
 			t.Fatal(err)
 		}
-		for _, script := range []string{"run-unix.sh", wrapper + "/run.sh"} {
+		for _, script := range []string{wrapper + "/run.sh"} {
 			out := run(t, f, script, 23, []string{"MOCK_EXIT=23"}, "--binary", binary, "--check", config)
 			if strings.Contains(strings.ToLower(out), "local demo") {
 				t.Fatalf("explicit config selected default: %s", out)
@@ -158,7 +188,7 @@ func TestUnixScriptContracts(t *testing.T) {
 	})
 	t.Run("errors and help", func(t *testing.T) {
 		f := setup(t)
-		for _, script := range []string{"run-unix.sh", wrapper + "/run.sh"} {
+		for _, script := range []string{wrapper + "/run.sh"} {
 			contains(t, run(t, f, script, 0, nil, "--help"), "usage")
 			contains(t, run(t, f, script, 1, nil, "--binary"), "binary")
 			contains(t, run(t, f, script, 1, nil, "--unknown"), "option")
@@ -167,7 +197,7 @@ func TestUnixScriptContracts(t *testing.T) {
 			contains(t, run(t, f, script, 1, nil), "build")
 			contains(t, run(t, f, script, 1, nil, "--binary", "missing binary"), "missing binary")
 		}
-		for _, script := range []string{"build-unix.sh", wrapper + "/build.sh"} {
+		for _, script := range []string{wrapper + "/build.sh"} {
 			contains(t, run(t, f, script, 0, nil, "--help"), "usage")
 			contains(t, run(t, f, script, 1, nil, "--unknown"), "usage")
 			contains(t, run(t, f, script, 1, nil, "extra"), "usage")
@@ -175,7 +205,7 @@ func TestUnixScriptContracts(t *testing.T) {
 		if err := os.Remove(filepath.Join(f.root, "examples", "config.loopback.json")); err != nil {
 			t.Fatal(err)
 		}
-		out := run(t, f, "run-unix.sh", 1, nil, "--binary", "missing binary")
+		out := run(t, f, wrapper+"/run.sh", 1, nil, "--binary", "missing binary")
 		contains(t, out, "config.loopback.json") // config errors precede binary errors
 		if strings.Contains(out, "missing binary") {
 			t.Fatalf("binary checked before configuration: %s", out)
@@ -195,7 +225,7 @@ func TestUnixScriptContracts(t *testing.T) {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("build real CLI: %v: %s", err, out)
 		}
-		run(t, f, "run-unix.sh", 0, nil, "--binary", binary, "--check")
+		run(t, f, wrapper+"/run.sh", 0, nil, "--binary", binary, "--check")
 		t.Run("default startup on port 8080", func(t *testing.T) {
 			dist := filepath.Join(f.root, "dist", runtime.GOOS+"-"+runtime.GOARCH)
 			if err := os.MkdirAll(dist, 0755); err != nil {
@@ -213,7 +243,7 @@ func TestUnixScriptContracts(t *testing.T) {
 				t.Skipf("port 8080 unavailable; existing processes are untouched: %v", err)
 			}
 			listener.Close()
-			cmd := exec.Command(filepath.Join(f.root, "scripts", "run-unix.sh"))
+			cmd := exec.Command(filepath.Join(f.root, "scripts", wrapper, "run.sh"), "--cli")
 			cmd.Dir = f.cwd
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)

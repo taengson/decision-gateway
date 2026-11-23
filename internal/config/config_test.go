@@ -114,6 +114,7 @@ func TestAPIKeyValidation(t *testing.T) {
 		valid                    bool
 	}{
 		{"valid", "abc-123\n", "https://127.0.0.1:443", "api", 0600, true},
+		{"punctuation", "abc:key=more!", "https://127.0.0.1:443", "api", 0600, true},
 		{"empty", "", "https://127.0.0.1:443", "api", 0600, false},
 		{"newline", "a\nb", "https://127.0.0.1:443", "api", 0600, false},
 		{"permissions", "abc", "https://127.0.0.1:443", "api", 0644, false},
@@ -136,5 +137,24 @@ func TestAPIKeyValidation(t *testing.T) {
 				t.Fatalf("load: %v", err)
 			}
 		})
+	}
+}
+
+func TestPrivateNetworkHTTPMapping(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "key"), []byte("test-key"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "config.json")
+	value := `{"listen":"127.0.0.1:8080","mappings":[{"prefix":"/h100","target_url":"http://172.16.10.30:12000/v1","type":"api","api_key_file":"key"}]}`
+	if err := os.WriteFile(path, []byte(value), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Mappings[0].APIKey != "test-key" || c.Mappings[0].Target.Host != "172.16.10.30:12000" {
+		t.Fatal("API key or target was not loaded")
 	}
 }
