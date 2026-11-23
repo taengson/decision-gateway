@@ -1,0 +1,12 @@
+{
+  "listen": "192.0.2.10:8443",
+  "private": {
+    "public_origin": "https://gateway.example.test:8443",
+    "cert_file": "certs/gateway.crt",
+    "key_file": "certs/gateway.key",
+    "client_cidrs": ["192.0.2.0/24"]
+  },
+  "mappings": [
+    { "prefix": "/api", "target_url": "https://192.0.2.20:8443", "type": "api", "api_key_file": "secrets/api-key" }
+  ]
+}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"decision-gateway/internal/config"
+	"decision-gateway/internal/events"
 	"decision-gateway/internal/routing"
 )
 
@@ -22,7 +23,11 @@ type Gateway struct {
 	apiTransport *http.Transport
 	slots        chan struct{}
 	private      *config.Private
+	observer     *events.Reporter
 }
+
+// Observe attaches the optional management stream before serving requests.
+func (g *Gateway) Observe(reporter *events.Reporter) { g.observer = reporter }
 
 func New(c *config.Config) *Gateway {
 	t := &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 3 * time.Second}).DialContext, TLSHandshakeTimeout: 3 * time.Second, ResponseHeaderTimeout: 15 * time.Second}
@@ -47,7 +52,11 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	serverID := "-"
 	status := 200
 	defer func() {
-		log.Printf("request_id=%s server_id=%s status=%d duration=%s", id, serverID, status, time.Since(start))
+		duration := time.Since(start)
+		log.Printf("request_id=%s server_id=%s status=%d duration=%s", id, serverID, status, duration)
+		if g.observer != nil {
+			g.observer.Request(id, serverID, status, duration)
+		}
 	}()
 	fail := func(code int, msg string) { status = code; http.Error(w, msg, code) }
 	if g.private != nil {

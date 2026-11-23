@@ -2,6 +2,8 @@
 
 [진행 현황과 실행 기록](implementation-02-progress.md) · [구현 - 1 진행 기록](implementation-01-progress.md) · [기존 MVP 구현 계획](../decision_gateway_implementation_plan.md)
 
+데스크톱 관리 앱은 별도 [계획](desktop-management-plan.md)과 [진행 기록](desktop-management-progress.md)에서 관리한다. 이 문서의 현장 인수 대상은 Linux이며, 세 OS 스크립트는 배포 자산 범위다.
+
 ## 목표와 범위
 
 이미 구현된 경로 기반 중계를 다시 만들지 않고, Linux에서 비공개 운영을 준비할 수 있도록 배포 자산·운영 절차·로컬 검증을 마련한다. `구현 - 2`는 새 작업 묶음의 이름이며, 이미 구현된 기존 MVP의 2단계 URL 매핑과 다르다. 기존 JSON 설정과 루프백 기본값을 유지한다.
@@ -10,7 +12,9 @@
 
 ## 구현 및 검증 순서
 
-### 2-1. Linux 배포 자산
+### 2-1. Linux·macOS·Windows 배포 자산
+
+- 세 OS의 설치·빌드·전경 실행 진입점을 `scripts/`에 제공하며, 가상 설정 예시는 `examples/`에 둔다. 서비스 등록과 실제 배포는 범위 밖이다.
 
 - Go 단일 바이너리의 Linux 빌드 방법과 빌드 산출물 위치·아키텍처를 명시한다. 서비스 실행은 관리자 권한이 없는 전용 서비스 계정과 비특권 포트를 기준으로 계획한다. 계정 생성이나 서비스 등록은 실제 환경의 운영자 승인 후 수행한다.
 - 가상 값만 사용한 설정 예시 또는 템플릿을 마련한다. 기본 루프백 설정과 별도로 비공개 HTTPS 설정의 `listen`, `private.public_origin`, `cert_file`, `key_file`, `client_cidrs`, 서비스별 `prefix`, `target_url`, `type`, 선택적 `api_key_file`의 관계를 설명한다. 템플릿의 주소·인증서 경로는 실환경 설정이 아니며 그대로 배포하지 않는다.

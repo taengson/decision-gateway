@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -14,36 +15,102 @@ import (
 	"time"
 
 	"decision-gateway/internal/config"
+	"decision-gateway/internal/events"
 	"decision-gateway/internal/relay"
 )
 
 func main() {
 	path := flag.String("config", "", "path to JSON configuration")
 	check := flag.Bool("check", false, "validate configuration without listening")
+	eventMode := flag.Bool("events-json", false, "emit management events as JSON lines")
+	parentStdin := flag.Bool("parent-stdin", false, "stop when parent stdin closes")
 	flag.Parse()
+	var reporter *events.Reporter
+	if *eventMode {
+		reporter = events.New(os.Stdout)
+		if reporter == nil {
+			fmt.Fprintln(os.Stderr, "event initialization failed")
+			os.Exit(1)
+		}
+	}
 	if *path == "" {
+		if reporter != nil {
+			reporter.Lifecycle("check", "config_required")
+			reporter.Flush()
+		}
 		fmt.Fprintln(os.Stderr, "-config is required")
 		os.Exit(2)
 	}
 	c, err := config.Load(*path)
 	if err != nil {
+		if reporter != nil {
+			reporter.Lifecycle("check", "invalid_configuration")
+			reporter.Flush()
+		}
 		log.Printf("invalid configuration: %v", err)
 		os.Exit(1)
 	}
 	if *check {
-		fmt.Println("configuration valid")
+		if reporter != nil {
+			reporter.Lifecycle("check", "valid")
+			reporter.Flush()
+		} else {
+			fmt.Println("configuration valid")
+		}
 		return
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	s := &http.Server{Addr: c.Listen, Handler: relay.New(c), ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 32 << 10}
+	if *parentStdin {
+		go func() { _, _ = io.Copy(io.Discard, os.Stdin); stop() }()
+	}
+	gateway := relay.New(c)
+	if reporter != nil {
+		gateway.Observe(reporter)
+		go func() {
+			ticker := time.NewTicker(time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-reporter.Failed():
+					stop()
+					return
+				case <-ticker.C:
+					reporter.Snapshot()
+				}
+			}
+		}()
+	}
+	s := &http.Server{Addr: c.Listen, Handler: gateway, ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 32 << 10}
 	if c.Private != nil {
 		s.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{*c.Private.Certificate}}
 	}
 	log.Printf("starting gateway listener")
-	if err := serve(ctx, s, c.Private != nil); err != nil {
+	listener, err := net.Listen("tcp", s.Addr)
+	if err != nil {
+		if reporter != nil {
+			reporter.Lifecycle("failed", "listen_failed")
+			reporter.Flush()
+		}
 		log.Printf("server stopped: %v", err)
 		os.Exit(1)
+	}
+	if reporter != nil {
+		reporter.Lifecycle("ready", "")
+	}
+	if err := serveListener(ctx, s, listener, c.Private != nil); err != nil {
+		if reporter != nil {
+			reporter.Lifecycle("failed", "server_failed")
+			reporter.Flush()
+		}
+		log.Printf("server stopped: %v", err)
+		os.Exit(1)
+	}
+	if reporter != nil {
+		reporter.Lifecycle("stopped", "")
+		reporter.Flush()
 	}
 }
 

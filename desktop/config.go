@@ -1,0 +1,169 @@
+package desktop
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+)
+
+var ErrInvalid = errors.New("invalid configuration")
+
+// Config preserves the complete set of fields supported by the CLI.
+type Config struct {
+	Listen   string    `json:"listen,omitempty"`
+	Mappings []Mapping `json:"mappings"`
+	Private  *Private  `json:"private,omitempty"`
+}
+type Mapping struct {
+	Prefix     string `json:"prefix"`
+	TargetURL  string `json:"target_url"`
+	Active     *bool  `json:"active,omitempty"`
+	Type       string `json:"type,omitempty"`
+	APIKeyFile string `json:"api_key_file,omitempty"`
+}
+type Private struct {
+	PublicOrigin string   `json:"public_origin"`
+	CertFile     string   `json:"cert_file"`
+	KeyFile      string   `json:"key_file"`
+	ClientCIDRs  []string `json:"client_cidrs"`
+}
+
+func NewConfig() Config { return Config{Listen: "127.0.0.1:8080", Mappings: []Mapping{}} }
+
+// Import converts relative references without touching the source or referenced files.
+// tlsDir must be explicitly supplied and absolute if either TLS path is relative.
+func Import(source, tlsDir string) (Config, error) {
+	var c Config
+	if !filepath.IsAbs(source) {
+		return c, ErrInvalid
+	}
+	b, err := os.ReadFile(source)
+	if err != nil {
+		return c, errors.New("cannot read configuration")
+	}
+	if err = uniqueJSON(b); err != nil {
+		return c, ErrInvalid
+	}
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if d.Decode(&c) != nil || d.Decode(new(any)) != io.EOF {
+		return Config{}, ErrInvalid
+	}
+	for i := range c.Mappings {
+		p := c.Mappings[i].APIKeyFile
+		if p != "" && !filepath.IsAbs(p) {
+			c.Mappings[i].APIKeyFile = filepath.Join(filepath.Dir(source), p)
+		}
+	}
+	if c.Private != nil {
+		for _, p := range []*string{&c.Private.CertFile, &c.Private.KeyFile} {
+			if *p != "" && !filepath.IsAbs(*p) {
+				if !filepath.IsAbs(tlsDir) {
+					return Config{}, errors.New("absolute TLS base directory confirmation required")
+				}
+				*p = filepath.Join(tlsDir, *p)
+			}
+		}
+	}
+	return c, nil
+}
+
+func uniqueJSON(b []byte) error {
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.UseNumber()
+	var value func() error
+	value = func() error {
+		t, e := d.Token()
+		if e != nil {
+			return e
+		}
+		delim, ok := t.(json.Delim)
+		if !ok {
+			return nil
+		}
+		switch delim {
+		case '{':
+			seen := map[string]bool{}
+			for d.More() {
+				k, e := d.Token()
+				if e != nil {
+					return e
+				}
+				s, ok := k.(string)
+				if !ok || seen[s] {
+					return ErrInvalid
+				}
+				seen[s] = true
+				if e = value(); e != nil {
+					return e
+				}
+			}
+			_, e = d.Token()
+			return e
+		case '[':
+			for d.More() {
+				if e := value(); e != nil {
+					return e
+				}
+			}
+			_, e = d.Token()
+			return e
+		default:
+			return ErrInvalid
+		}
+	}
+	if err := value(); err != nil {
+		return err
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return ErrInvalid
+	}
+	return nil
+}
+
+func encode(c Config) ([]byte, error) {
+	for _, m := range c.Mappings {
+		if m.APIKeyFile != "" && !filepath.IsAbs(m.APIKeyFile) {
+			return nil, ErrInvalid
+		}
+	}
+	if c.Private != nil {
+		for _, p := range []string{c.Private.CertFile, c.Private.KeyFile} {
+			if p != "" && !filepath.IsAbs(p) {
+				return nil, ErrInvalid
+			}
+		}
+	}
+	return json.MarshalIndent(c, "", "  ")
+}
+
+// fingerprints never leave the management layer.
+func fingerprints(c Config) (map[string]string, error) {
+	paths := []string{}
+	for _, m := range c.Mappings {
+		if m.APIKeyFile != "" {
+			paths = append(paths, m.APIKeyFile)
+		}
+	}
+	if c.Private != nil {
+		paths = append(paths, c.Private.CertFile, c.Private.KeyFile)
+	}
+	out := map[string]string{}
+	for _, p := range paths {
+		if p == "" || !filepath.IsAbs(p) {
+			return nil, ErrInvalid
+		}
+		b, e := os.ReadFile(p)
+		if e != nil {
+			return nil, errors.New("referenced file unavailable")
+		}
+		h := sha256.Sum256(b)
+		out[p] = hex.EncodeToString(h[:])
+	}
+	return out, nil
+}
