@@ -10,7 +10,7 @@ Decision Gateway는 하나의 HTTPS 주소로 웹 서비스와 OpenAI 호환 로
 
 macOS와 Ubuntu 26.04용 로컬 관리 앱을 개발 중입니다. 아직 실제 GUI 인수와 보안 검증이 완료되지 않았으므로 운영용으로 사용하지 마세요. 기존 CLI는 독립적으로 사용할 수 있습니다.
 
-앱의 범위와 미완료 항목은 [데스크톱 앱 계획](docs/works/desktop-management-plan.md)과 [진행 기록](docs/works/desktop-management-progress.md)을 참조하세요.
+앱의 범위와 미완료 항목은 [데스크톱 앱 계획](docs/design/desktop-management-plan.md)과 [진행 기록](docs/works/desktop-management-progress.md)을 참조하세요.
 
 빌드에는 Go 1.26 이상과 Node.js/npm이 필요합니다. Linux에서는 Wails v3에 필요한 GTK·WebKitGTK 개발 라이브러리도 필요합니다. 저장소 루트에서 운영체제에 맞는 명령을 실행합니다.
 
@@ -59,15 +59,26 @@ Windows 데스크톱 앱은 아직 지원하지 않습니다. Windows CLI는 Pow
 
 웹 요청은 공개 경로가 유지되는 동안 같은 서비스로 전달됩니다. Gateway 자체의 사용자 인증과 의사결정 모델은 아직 구현되지 않았습니다.
 
+Open WebUI처럼 루트 경로에 고정된 웹 앱은 GUI에서 해당 웹 매핑의 **웹 앱 루트 경로 지원**을 켭니다. 접두사로 접속하면 Gateway 루트로 이동하며, 미등록 루트 경로는 해당 웹 서비스로 전달됩니다. 이 설정은 한 웹 매핑에만 사용할 수 있고 등록된 다른 접두사가 우선합니다. 같은 출처를 공유하므로 웹 서비스의 루트 쿠키와 다른 매핑 사이의 충돌을 고려해야 합니다. 웹 매핑은 WebSocket 업그레이드를 중계하며 연결 시간 제한은 현재 15분입니다.
+
+### 로컬 의사결정 모델 (실험 중)
+
+macOS의 모델 관리 화면 또는 `scripts/macos/model.sh`로 vllm-sr 런타임 설치와 Sol-2B 모델 실행·상태 확인·종료·캐시 삭제를 요청할 수 있습니다. 설치는 외부 공식 개발 채널 설치 프로그램을 실행하며, 최초 모델 실행은 컨테이너 이미지와 모델을 내려받습니다. Docker 또는 Podman과 충분한 메모리가 필요합니다. Colima 기본 프로필의 CPU·메모리는 GUI에서 확인하고 변경할 수 있습니다. 변경 시 Colima가 재시작되어 다른 컨테이너도 중지됩니다.
+
+모델 캐시는 `models/runtime-state/` 아래에 저장되며 Git에 포함되지 않습니다. 삭제는 Sol-2B 캐시를 대상으로 하며 컨테이너 이미지나 vllm-sr 설치 파일은 남습니다. 모델 준비 제한은 2시간이며 작업 출력과 캐시 변화를 표시하지만, 진행 상태에 따른 제한시간 자동 연장은 아직 지원하지 않습니다. 모델을 실행해도 Gateway의 라우팅에 자동으로 연결되지는 않습니다. 자세한 내용은 [모델 보관 안내](models/README.md)와 [GUI 계획](docs/design/gui-monitoring-security-plan.md)을 참조하세요.
+
 ## 구현 계획
 
 - Go 단일 바이너리에서 `httputil.ReverseProxy`를 사용해 기본 HTTP 중계를 구현합니다.
 - 요청 특성 추출과 Decision 인터페이스를 연결하고, 서비스별 접근 정책과 암호화된 연결 정보 저장소를 추가합니다.
-- 일반 웹 서비스 한 개와 OpenAI 호환 LLM 서버 한 개를 대상으로 로그인, 정적 파일, JSON 응답, SSE 스트리밍 및 취소를 검증합니다. 파일 전송과 WebSocket 호환성도 검증할 계획입니다.
+- 일반 웹 서비스와 OpenAI 호환 LLM 서버의 호환성을 계속 검증합니다. 웹소켓과 SSE 기본 중계가 구현되어 있으며 다양한 실제 서비스·장시간 연결과 파일 전송은 추가 검증이 필요합니다.
 
 ## 설계 문서
 
-`docs/design/`에서 v0.1 설계 초안을 관리합니다. 아키텍처, 위협 모델, 단계별 구현 계획과 인수 기준은 설계서에서 확인할 수 있습니다.
+`docs/design/`에는 설계서와 구현 계획을, `docs/works/`에는 작업 진행 및 검증 기록을 보관합니다. 기존 기록은 작성 당시의 상태를 나타냅니다.
 
 - [Markdown 설계서](docs/design/decision_gateway_design.md)
 - [Word 설계서](docs/design/decision_gateway_design.docx)
+- [MVP 구현 계획](docs/design/decision_gateway_implementation_plan.md)
+- [GUI·모니터링·민감 정보 관리 계획](docs/design/gui-monitoring-security-plan.md)
+- [데스크톱 앱 진행 기록](docs/works/desktop-management-progress.md)

@@ -1,6 +1,6 @@
 # MVP 3단계 계획: 실제 웹·LLM 호환 검증
 
-[4단계 장애·인수 계획](implementation-04-plan.md) · [구현 - 2 배포 준비](implementation-02-plan.md) · [구현 - 1 진행 기록](implementation-01-progress.md) · [기존 MVP 구현 계획](../decision_gateway_implementation_plan.md)
+[4단계 장애·인수 계획](implementation-04-plan.md) · [구현 - 2 배포 준비](implementation-02-plan.md) · [구현 - 1 진행 기록](../works/implementation-01-progress.md) · [기존 MVP 구현 계획](decision_gateway_implementation_plan.md)
 
 **상태: 계획만 작성 / 실행 미수행.** 이 문서는 기존 MVP의 3단계인 실제 서비스 호환 검증을 구체화한다. `구현 - 1`의 경로 매핑·웹 중계·SSE 및 `구현 - 2`의 배포 자산·로컬 운영 검증을 다시 구현하지 않으며, 이 계획만으로 현장 접속이나 코드 변경을 승인한 것으로 보지 않는다.
 

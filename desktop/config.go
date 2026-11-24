@@ -25,6 +25,7 @@ type Mapping struct {
 	Prefix     string `json:"prefix"`
 	TargetURL  string `json:"target_url"`
 	Criteria   string `json:"criteria,omitempty"`
+	WebRoot    bool   `json:"web_root,omitempty"`
 	Active     *bool  `json:"active,omitempty"`
 	Type       string `json:"type,omitempty"`
 	APIKeyFile string `json:"api_key_file,omitempty"`

@@ -1,6 +1,6 @@
 # 로컬 데스크톱 관리 앱 계획
 
-[진행 기록](desktop-management-progress.md) · [Linux 배포 준비](implementation-02-plan.md) · [기존 MVP 계획](../decision_gateway_implementation_plan.md)
+[진행 기록](../works/desktop-management-progress.md) · [Linux 배포 준비](implementation-02-plan.md) · [기존 MVP 계획](decision_gateway_implementation_plan.md)
 
 ## 범위
 

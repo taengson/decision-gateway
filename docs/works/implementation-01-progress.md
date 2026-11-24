@@ -1,6 +1,6 @@
 # 구현 - 1 진행 현황
 
-[작업 계획](implementation-01-plan.md) · [기존 MVP 구현 계획](../decision_gateway_implementation_plan.md)
+[작업 계획](../design/implementation-01-plan.md) · [기존 MVP 구현 계획](../design/decision_gateway_implementation_plan.md)
 
 ## 상태와 출처
 
@@ -24,7 +24,7 @@ API 키가 필요한 매핑은 `type: "api"`, HTTPS `target_url`, `api_key_file`
 
 1. 웹·LLM 실제 제품별 호환성과 외부 SSO 등 MVP에서 제외한 시나리오를 실제 서비스 선정 후 별도 평가한다.
 2. 운영자와 방화벽, 수신·대상별 TLS 및 장비 준비를 확정한다. 원격 평문 및 DNS 대상은 지원하지 않는다.
-3. 실제 두 망과 클라이언트를 인수하고 설정 교체·이전 조합 복구를 검증한다. 세부 완료 기준은 [작업 계획](implementation-01-plan.md)을 따른다.
+3. 실제 두 망과 클라이언트를 인수하고 설정 교체·이전 조합 복구를 검증한다. 세부 완료 기준은 [작업 계획](../design/implementation-01-plan.md)을 따른다.
 
 ## 날짜별 확인·검증 이력
 

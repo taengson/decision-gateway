@@ -12,5 +12,10 @@ func Decide(path string, mappings []config.Mapping) string {
 			return m.ID
 		}
 	}
+	for _, m := range mappings {
+		if m.WebRoot && (m.Active == nil || *m.Active) {
+			return m.ID
+		}
+	}
 	return ""
 }

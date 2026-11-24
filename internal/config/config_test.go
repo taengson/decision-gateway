@@ -93,6 +93,8 @@ func TestInvalidConfigs(t *testing.T) {
 		`{"mappings":[]} {}`,
 		`{"mappings":[{"prefix":"/a","target_url":"http://example.com/"}]}`,
 		`{"mappings":[{"prefix":"/a","target_url":"http://127.0.0.1/a/../b"}]}`,
+		`{"mappings":[{"prefix":"/api","target_url":"http://127.0.0.1","type":"api","web_root":true}]}`,
+		`{"mappings":[{"prefix":"/a","target_url":"http://127.0.0.1","web_root":true},{"prefix":"/b","target_url":"http://127.0.0.1","web_root":true}]}`,
 	} {
 		p := filepath.Join(t.TempDir(), "config.json")
 		if err := os.WriteFile(p, []byte(s), 0600); err != nil {

@@ -82,7 +82,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(400, "bad request")
 		return
 	}
-	if r.Method == http.MethodConnect || r.Method == http.MethodTrace || r.Header.Get("Upgrade") != "" || strings.Contains(strings.ToLower(r.Header.Get("Connection")), "upgrade") {
+	if r.Method == http.MethodConnect || r.Method == http.MethodTrace {
 		fail(400, "bad request")
 		return
 	}
@@ -101,6 +101,19 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if mapping == nil || (mapping.Active != nil && !*mapping.Active) {
 		fail(404, "not found")
+		return
+	}
+	upgrade := r.Header.Get("Upgrade") != "" || strings.Contains(strings.ToLower(r.Header.Get("Connection")), "upgrade")
+	websocket := upgrade && mapping.Type == "web" && r.Method == http.MethodGet && strings.EqualFold(r.Header.Get("Upgrade"), "websocket") && headerHasToken(r.Header.Values("Connection"), "upgrade")
+	if upgrade && !websocket {
+		fail(http.StatusBadRequest, "bad request")
+		return
+	}
+	if mapping.WebRoot && (r.URL.Path == mapping.Prefix || r.URL.Path == mapping.Prefix+"/") && (r.Method == "GET" || r.Method == "HEAD") {
+		u := *r.URL
+		u.Path, u.RawPath = "/", ""
+		status = http.StatusTemporaryRedirect
+		http.Redirect(w, r, u.String(), status)
 		return
 	}
 	if mapping.Type == "web" && r.URL.Path == mapping.Prefix && (r.Method == "GET" || r.Method == "HEAD") {
@@ -126,6 +139,9 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		timeout = 15 * time.Minute
 		transport = g.apiTransport
 	}
+	if websocket {
+		timeout = 15 * time.Minute
+	}
 	if r.ContentLength > limit {
 		fail(http.StatusRequestEntityTooLarge, "request too large")
 		return
@@ -135,8 +151,12 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	r = r.WithContext(ctx)
 	target := mapping.Target
-	suffix := strings.TrimPrefix(r.URL.Path, mapping.Prefix)
-	rawSuffix := escapedSuffix(r.URL.EscapedPath(), len(mapping.Prefix))
+	publicPrefix := mapping.Prefix
+	if mapping.WebRoot && !strings.HasPrefix(r.URL.Path, mapping.Prefix+"/") && r.URL.Path != mapping.Prefix {
+		publicPrefix = ""
+	}
+	suffix := strings.TrimPrefix(r.URL.Path, publicPrefix)
+	rawSuffix := escapedSuffix(r.URL.EscapedPath(), len(publicPrefix))
 	base := strings.TrimSuffix(target.Path, "/")
 	rawBase := strings.TrimSuffix(target.EscapedPath(), "/")
 	path := base + suffix
@@ -198,6 +218,17 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		FlushInterval: -1,
 	}
 	proxy.ServeHTTP(w, r)
+}
+
+func headerHasToken(values []string, token string) bool {
+	for _, value := range values {
+		for _, part := range strings.Split(value, ",") {
+			if strings.EqualFold(strings.TrimSpace(part), token) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func escapedSuffix(path string, decodedPrefixLen int) string {

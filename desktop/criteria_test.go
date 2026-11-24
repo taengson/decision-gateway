@@ -7,7 +7,7 @@ import (
 
 func TestCriteriaSurvivesExportAndImport(t *testing.T) {
 	config := NewConfig()
-	config.Mappings = []Mapping{{Prefix: "/flash", TargetURL: "http://127.0.0.1:8000", Criteria: "/flash 하위 요청"}}
+	config.Mappings = []Mapping{{Prefix: "/flash", TargetURL: "http://127.0.0.1:8000", Criteria: "/flash 하위 요청", WebRoot: true}}
 	path := filepath.Join(t.TempDir(), "config.json")
 	if err := Export(config, path, false); err != nil {
 		t.Fatal(err)
@@ -18,6 +18,9 @@ func TestCriteriaSurvivesExportAndImport(t *testing.T) {
 	}
 	if got.Mappings[0].Criteria != config.Mappings[0].Criteria {
 		t.Fatalf("criteria did not survive export and import: %q", got.Mappings[0].Criteria)
+	}
+	if !got.Mappings[0].WebRoot {
+		t.Fatal("root web setting did not survive export and import")
 	}
 }
 

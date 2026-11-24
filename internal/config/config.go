@@ -26,6 +26,7 @@ type Mapping struct {
 	Prefix     string   `json:"prefix"`
 	TargetURL  string   `json:"target_url"`
 	Criteria   string   `json:"criteria,omitempty"`
+	WebRoot    bool     `json:"web_root,omitempty"`
 	Active     *bool    `json:"active,omitempty"`
 	Type       string   `json:"type,omitempty"`
 	APIKeyFile string   `json:"api_key_file,omitempty"`
@@ -101,7 +102,13 @@ func Load(path string) (*Config, error) {
 		if m.Type != "web" && m.Type != "api" {
 			return nil, errors.New("invalid mapping type")
 		}
+		if m.WebRoot && m.Type != "web" {
+			return nil, errors.New("root mapping must be a web service")
+		}
 		for j := 0; j < i; j++ {
+			if m.WebRoot && c.Mappings[j].WebRoot {
+				return nil, errors.New("only one root web service is allowed")
+			}
 			p := c.Mappings[j].Prefix
 			if p == m.Prefix || strings.HasPrefix(p, m.Prefix+"/") || strings.HasPrefix(m.Prefix, p+"/") {
 				return nil, errors.New("overlapping prefixes")

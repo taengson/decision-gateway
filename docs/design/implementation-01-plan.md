@@ -1,6 +1,6 @@
 # 구현 - 1 작업 계획
 
-[진행 현황과 근거](implementation-01-progress.md) · [기존 MVP 구현 계획](../decision_gateway_implementation_plan.md)
+[진행 현황과 근거](../works/implementation-01-progress.md) · [기존 MVP 구현 계획](decision_gateway_implementation_plan.md)
 
 이 문서는 향후 구현·검증 순서다. 이번 문서 작성에서는 빌드, 테스트, 배포를 실행하지 않는다. 현재 코드는 수신과 대상 모두 루프백으로 제한되어 있으므로 실제 망에 배포할 수 없다. 각 단계는 앞 단계의 완료 기준 충족 후 진행한다.
 

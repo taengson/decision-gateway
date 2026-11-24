@@ -14,6 +14,10 @@ func within(path, prefix string) bool {
 }
 
 func rewriteWebResponse(resp *http.Response, m *config.Mapping, private *config.Private) error {
+	publicPrefix := m.Prefix
+	if m.WebRoot {
+		publicPrefix = ""
+	}
 	locations := resp.Header.Values("Location")
 	if len(locations) > 1 {
 		return errors.New("invalid redirect")
@@ -39,7 +43,10 @@ func rewriteWebResponse(resp *http.Response, m *config.Mapping, private *config.
 		base := strings.TrimSuffix(m.Target.EscapedPath(), "/")
 		var publicPath string
 		if strings.EqualFold(dest.Scheme, m.Target.Scheme) && strings.EqualFold(dest.Host, m.Target.Host) && within(dest.EscapedPath(), base) {
-			publicPath = m.Prefix + strings.TrimPrefix(dest.EscapedPath(), base)
+			publicPath = publicPrefix + strings.TrimPrefix(dest.EscapedPath(), base)
+			if publicPath == "" {
+				publicPath = "/"
+			}
 		} else if private != nil && strings.EqualFold(dest.Scheme, "https") && strings.EqualFold(dest.Host, private.Host) && within(dest.EscapedPath(), m.Prefix) {
 			publicPath = dest.EscapedPath()
 		} else {
@@ -94,12 +101,22 @@ func rewriteCookie(raw, requestPath string, m *config.Mapping) (string, bool) {
 		return "", false
 	}
 	base := strings.TrimSuffix(m.Target.Path, "/")
+	publicPrefix := m.Prefix
+	if m.WebRoot {
+		publicPrefix = ""
+	}
 	switch {
-	case within(path, m.Prefix):
+	case publicPrefix != "" && within(path, publicPrefix):
 	case path == "/":
-		path = m.Prefix
+		path = publicPrefix + "/"
+		if publicPrefix != "" {
+			path = publicPrefix
+		}
 	case within(path, base):
-		path = m.Prefix + strings.TrimPrefix(path, base)
+		path = publicPrefix + strings.TrimPrefix(path, base)
+		if path == "" {
+			path = "/"
+		}
 	default:
 		return "", false
 	}

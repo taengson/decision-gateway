@@ -1,6 +1,6 @@
 # 구현 - 2 진행 현황 및 실행 기록
 
-[구현 - 2 작업 계획](implementation-02-plan.md) · [구현 - 1 진행 기록](implementation-01-progress.md) · [기존 MVP 구현 계획](../decision_gateway_implementation_plan.md)
+[구현 - 2 작업 계획](../design/implementation-02-plan.md) · [구현 - 1 진행 기록](implementation-01-progress.md) · [기존 MVP 구현 계획](../design/decision_gateway_implementation_plan.md)
 
 ## 현재 상태
 
@@ -21,7 +21,7 @@
 
 ### 데스크톱 관리 앱 작업 (부분 완료)
 
-별도 [데스크톱 앱 계획](desktop-management-plan.md)과 [진행 기록](desktop-management-progress.md)에서 후속 상태를 관리한다. 아래는 당시 실행 이력이다.
+별도 [데스크톱 앱 계획](../design/desktop-management-plan.md)과 [진행 기록](desktop-management-progress.md)에서 후속 상태를 관리한다. 아래는 당시 실행 이력이다.
 
 원본 `main`의 기존 미커밋 변경 위에서 CLI 관리 이벤트·부모 종료 감지, `desktop/` 관리 계층과 Wails 화면, `scripts/desktop/` 빌드·실행 경로를 추가했다. macOS darwin/amd64, Go 1.27.0에서 CLI `go build ./...`, `go test ./... -count=1`, `go test -race ./... -count=1`, `go vet ./...` 통과. `desktop/`과 `desktop/app/`에서도 Go 테스트·race·vet 통과, 프런트엔드 `npm ci`, `npm run build`, `npm audit` 통과(취약점 0건). macOS 번들은 최초 빌드했으나 이후 소스·프런트엔드가 변경돼 최종 번들의 재빌드가 필요하다. 링크 시 macOS 최소 버전 불일치 경고가 발생했다.
 

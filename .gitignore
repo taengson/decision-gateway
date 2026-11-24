@@ -1,1 +1,3 @@
 /dist/
+/models/*
+!/models/README.md

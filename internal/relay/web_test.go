@@ -1,7 +1,10 @@
 package relay
 
 import (
+	"bufio"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -9,9 +12,66 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"decision-gateway/internal/config"
 )
+
+func TestWebSocketRelay(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/ws/socket.io/" || r.Header.Get("Upgrade") != "websocket" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		conn, rw, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		fmt.Fprint(rw, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
+		rw.Flush()
+		io.Copy(conn, rw)
+	}))
+	defer up.Close()
+	target, _ := url.Parse(up.URL)
+	g := httptest.NewServer(New(&config.Config{Mappings: []config.Mapping{
+		{Prefix: "/web", ID: "web", Type: "web", WebRoot: true, Target: target},
+		{Prefix: "/api", ID: "api", Type: "api", Target: target},
+	}}))
+	defer g.Close()
+	for _, tc := range []struct {
+		path   string
+		status int
+	}{{"/ws/socket.io/?EIO=4&transport=websocket", 101}, {"/api/ws", 400}} {
+		u, _ := url.Parse(g.URL)
+		conn, err := net.DialTimeout("tcp", u.Host, time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn.SetDeadline(time.Now().Add(3 * time.Second))
+		fmt.Fprintf(conn, "GET %s HTTP/1.1\r\nHost: %s\r\nConnection: keep-alive, Upgrade\r\nUpgrade: websocket\r\n\r\n", tc.path, u.Host)
+		reader := bufio.NewReader(conn)
+		resp, err := http.ReadResponse(reader, nil)
+		if err != nil {
+			conn.Close()
+			t.Fatal(err)
+		}
+		if resp.StatusCode != tc.status {
+			conn.Close()
+			t.Fatalf("%s: got %d, want %d", tc.path, resp.StatusCode, tc.status)
+		}
+		if tc.status == 101 {
+			if _, err = conn.Write([]byte("hello")); err != nil {
+				t.Fatal(err)
+			}
+			b := make([]byte, 5)
+			if _, err = io.ReadFull(reader, b); err != nil || string(b) != "hello" {
+				t.Fatalf("websocket relay: %q %v", b, err)
+			}
+		}
+		conn.Close()
+	}
+}
 
 func TestWebLogin(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -55,6 +115,66 @@ func TestWebLogin(t *testing.T) {
 		if resp.StatusCode != 200 {
 			t.Fatalf("%s: %d", path, resp.StatusCode)
 		}
+	}
+}
+
+func TestRootWebRouting(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html")
+			io.WriteString(w, `<script src="/static/loader.js"></script>`)
+		case "/static/loader.js", "/_app/entry.js", "/api/config":
+			io.WriteString(w, "web:"+r.URL.Path)
+		case "/login":
+			w.Header().Add("Set-Cookie", "session=ok; Path=/; HttpOnly")
+			w.Header().Set("Location", "/auth")
+			w.WriteHeader(http.StatusFound)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer up.Close()
+	target, _ := url.Parse(up.URL)
+	g := httptest.NewServer(New(&config.Config{Mappings: []config.Mapping{
+		{Prefix: "/webai", ID: "web", Type: "web", WebRoot: true, Target: target},
+		{Prefix: "/api-model", ID: "api", Type: "api", Target: target},
+	}}))
+	defer g.Close()
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for _, path := range []string{"/", "/static/loader.js", "/_app/entry.js", "/api/config"} {
+		resp, err := client.Get(g.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %d", path, resp.StatusCode)
+		}
+	}
+	resp, err := client.Get(g.URL + "/webai/?q=test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusTemporaryRedirect || resp.Header.Get("Location") != "/?q=test" {
+		t.Fatalf("entry redirect: %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	resp, err = client.Get(g.URL + "/login")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.Header.Get("Location") != "/auth" || !strings.Contains(resp.Header.Get("Set-Cookie"), "Path=/") {
+		t.Fatalf("login headers: %v", resp.Header)
+	}
+	resp, err = client.Get(g.URL + "/api-model/config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("explicit API mapping was not preferred: %d", resp.StatusCode)
 	}
 }
 

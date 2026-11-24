@@ -1,8 +1,8 @@
 # 구현 - 2 작업 계획: 비공개 Linux 배포 준비
 
-[진행 현황과 실행 기록](implementation-02-progress.md) · [구현 - 1 진행 기록](implementation-01-progress.md) · [기존 MVP 구현 계획](../decision_gateway_implementation_plan.md)
+[진행 현황과 실행 기록](../works/implementation-02-progress.md) · [구현 - 1 진행 기록](../works/implementation-01-progress.md) · [기존 MVP 구현 계획](decision_gateway_implementation_plan.md)
 
-데스크톱 관리 앱은 별도 [계획](desktop-management-plan.md)과 [진행 기록](desktop-management-progress.md)에서 관리한다. 이 문서의 현장 인수 대상은 Linux이며, 세 OS 스크립트는 배포 자산 범위다.
+데스크톱 관리 앱은 별도 [계획](desktop-management-plan.md)과 [진행 기록](../works/desktop-management-progress.md)에서 관리한다. 이 문서의 현장 인수 대상은 Linux이며, 세 OS 스크립트는 배포 자산 범위다.
 
 ## 목표와 범위
 
@@ -33,7 +33,7 @@
 
 - 격리된 루프백 가짜 업스트림과 테스트용 인증서·키만 사용한다. 실제 CLI의 비공개 HTTPS 기동과 `-check`, 신뢰된 공개 Host와 허용 CIDR의 요청 성공을 검증한다. 일치하지 않는 Host·허용되지 않은 CIDR은 업스트림 요청 없이 거부하고, 누락·불일치·만료된 인증서나 잘못된 설정은 리스너를 열기 전에 실패해야 한다.
 - 기존 공개 경로로 웹·API 각각이 올바른 가짜 대상에 연결되는지 확인한다. 새 설정의 사전 검증, 대상 교체·프로세스 재시작, 실패한 조합의 이전 설정·키 조합 복구와 같은 공개 URL 유지를 검증한다. 오류 응답·로그에서 테스트용 키와 업스트림 상세가 노출되지 않는지 확인한다.
-- 최종 변경본에서 `go build ./...`, `go test ./...`, `go test -race ./...`, `go vet ./...`를 실행하고 실행 환경과 결과를 [진행 기록](implementation-02-progress.md)에 남긴다. [1단계 결과](implementation-01-progress.md)는 기존 기준선일 뿐 이 단계의 통과 결과가 아니다.
+- 최종 변경본에서 `go build ./...`, `go test ./...`, `go test -race ./...`, `go vet ./...`를 실행하고 실행 환경과 결과를 [진행 기록](../works/implementation-02-progress.md)에 남긴다. [1단계 결과](../works/implementation-01-progress.md)는 기존 기준선일 뿐 이 단계의 통과 결과가 아니다.
 - **완료 기준:** 배포 자산과 절차가 준비되고 위 로컬 운영 시나리오와 회귀 명령이 통과한다. 실패하거나 실행할 수 없는 검증은 그 상태와 원인을 기록한다.
 
 ## 별도 현장 인수

@@ -1,6 +1,6 @@
 # MVP 4단계 계획: 장애·복구 및 현장 인수
 
-[3단계 서비스 호환 계획](implementation-03-plan.md) · [구현 - 2 배포 준비](implementation-02-plan.md) · [구현 - 1 진행 기록](implementation-01-progress.md) · [기존 MVP 구현 계획](../decision_gateway_implementation_plan.md)
+[3단계 서비스 호환 계획](implementation-03-plan.md) · [구현 - 2 배포 준비](implementation-02-plan.md) · [구현 - 1 진행 기록](../works/implementation-01-progress.md) · [기존 MVP 구현 계획](decision_gateway_implementation_plan.md)
 
 **상태: 계획만 작성 / 실행 미수행.** 기존 MVP의 4단계인 실패 처리와 인수를 실제 환경에서 확인하기 위한 계획이다. 앞 단계에서 구현한 실패 처리와 로컬 복구 검증을 재구현하거나 현장 인수 통과로 간주하지 않는다.
 
