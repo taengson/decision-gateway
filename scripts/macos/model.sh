@@ -6,6 +6,29 @@ project_dir=$(CDPATH= cd -- "$script_dir/../.." && pwd)
 model_root="$project_dir/models"
 state_root="$model_root/runtime-state"
 workspace="$model_root/workspace"
+model_id=${2:-vllm-sr/Decision-1.0-Sol-2B}
+case "${1:-}" in
+  start|prepare-start|delete)
+    case "$model_id" in
+      vllm-sr/Decision-1.0-Sol-2B) model_dir='vllm-sr--Decision-1.0-Sol-2B'; min_memory=7516192768; recommended=10 ;;
+      vllm-sr/Decision-2.0-Kai-0.6B) model_dir='vllm-sr--Decision-2.0-Kai-0.6B'; min_memory=3221225472; recommended=4 ;;
+      *) printf '%s\n' '지원하지 않는 모델입니다.' >&2; exit 1 ;;
+    esac ;;
+esac
+
+check_container_connection() {
+    runtime=${CONTAINER_RUNTIME:-docker}
+    case "$runtime" in docker|podman) ;; *) printf '지원하지 않는 컨테이너 런타임입니다: %s\n' "$runtime" >&2; return 1;; esac
+    command -v "$runtime" >/dev/null 2>&1 || { printf '%s 명령을 찾지 못했습니다.\n' "$runtime" >&2; return 1; }
+    if ! "$runtime" info >/dev/null 2>&1; then
+      if [ "$runtime" = docker ] && [ "$(docker context show 2>/dev/null || true)" = colima ]; then
+        printf '%s\n' 'Colima의 Docker에 연결할 수 없습니다. 모델 관리의 Colima 시작 버튼으로 실행한 뒤 다시 시도하세요.' >&2
+      else
+        printf '%s에 연결할 수 없습니다. 컨테이너 런타임과 선택된 연결을 확인하세요.\n' "$runtime" >&2
+      fi
+      return 1
+    fi
+}
 
 check_container_memory() {
     runtime=${CONTAINER_RUNTIME:-docker}
@@ -15,23 +38,54 @@ check_container_memory() {
       *) printf '지원하지 않는 컨테이너 런타임입니다: %s\n' "$runtime" >&2; return 1 ;;
     esac
     command -v "$runtime" >/dev/null 2>&1 || { printf '%s 명령을 찾지 못했습니다. 컨테이너 런타임을 설치하고 시작하세요.\n' "$runtime" >&2; return 1; }
-    memory=$($runtime info --format "$template" 2>/dev/null) || { printf '%s에 연결할 수 없습니다. 컨테이너 런타임이 실행 중인지 확인하세요.\n' "$runtime" >&2; return 1; }
+    check_container_connection || return 1
+    memory=$("$runtime" info --format "$template" 2>/dev/null) || { printf '%s 메모리 할당량을 확인할 수 없습니다.\n' "$runtime" >&2; return 1; }
     case "$memory" in ''|*[!0-9]*) printf '%s 메모리 할당량을 확인할 수 없습니다.\n' "$runtime" >&2; return 1;; esac
     memory_gib=$(awk -v bytes="$memory" 'BEGIN { printf "%.1f", bytes / 1073741824 }')
     printf '컨테이너 런타임: %s · 사용 가능 메모리: %s GiB\n' "$runtime" "$memory_gib"
     # Virtual machines reserve some memory, so an 8 GiB allocation can report less.
-    if [ "$memory" -lt 7516192768 ]; then
-      printf '%s\n' '모델을 실행하기에 컨테이너 메모리가 부족합니다. CPU 모델 가중치만 약 7.5 GB가 필요합니다.' >&2
+    if [ "$memory" -lt "$min_memory" ]; then
+      printf '선택한 모델을 실행하기에 컨테이너 메모리가 부족합니다. 약 %s GiB 이상을 할당하세요.\n' "$recommended" >&2
       if [ "$runtime" = docker ] && [ "$(docker context show 2>/dev/null || true)" = colima ]; then
-        printf '%s\n' 'Colima 메모리를 10 GiB 정도로 늘린 뒤 다시 시도하세요:' '  colima stop' '  colima start --memory 10 --cpu 4' 'Colima를 중지하면 실행 중인 다른 컨테이너도 중지됩니다.' >&2
+        printf '%s\n' '모델 관리의 Colima 설정에서 메모리를 변경하세요. Colima 재시작 시 다른 컨테이너도 중지됩니다.' >&2
       else
-        printf '%s\n' '컨테이너 런타임에 메모리 10 GiB 정도를 할당한 뒤 다시 시도하세요.' >&2
+        printf '%s\n' '컨테이너 런타임의 메모리를 늘린 뒤 다시 시도하세요.' >&2
       fi
       return 1
     fi
 }
 
 case "${1:-}" in
+  prepare-start)
+    if ! command -v vllm-sr >/dev/null 2>&1; then
+      printf '%s\n' 'vllm-sr이 없어 런타임을 설치합니다.'
+      /bin/sh "$script_dir/model.sh" install
+      PATH="$HOME/.local/bin:$PATH"
+      export PATH
+      command -v vllm-sr >/dev/null 2>&1 || { printf '%s\n' '설치 후 vllm-sr을 찾을 수 없습니다. 설치 결과와 PATH를 확인하세요.' >&2; exit 1; }
+    else
+      printf '%s\n' '설치된 vllm-sr 런타임을 사용합니다.'
+    fi
+    if ! check_container_connection; then
+      if [ "${CONTAINER_RUNTIME:-docker}" = docker ] && command -v docker >/dev/null 2>&1 && [ "$(docker context show 2>/dev/null || true)" = colima ]; then
+        printf '%s\n' 'Colima가 준비되지 않아 시작을 시도합니다.'
+        /bin/sh "$script_dir/model.sh" start-colima
+      else
+        printf '%s\n' '선택한 컨테이너 런타임을 시작한 후 다시 시도하세요.' >&2
+        exit 1
+      fi
+    fi
+    printf '%s\n' '모델 파일이 없으면 다운로드하고, 있으면 런타임 캐시를 사용합니다.'
+    exec /bin/sh "$script_dir/model.sh" start "$model_id"
+    ;;
+  start-colima)
+    command -v colima >/dev/null 2>&1 || { printf '%s\n' 'Colima를 찾지 못했습니다.' >&2; exit 1; }
+    printf '%s\n' '기본 Colima 프로필을 시작합니다. 기존 CPU·메모리 설정을 사용합니다.'
+    colima start
+    [ "$(docker context show 2>/dev/null || true)" = colima ] || { printf '%s\n' 'Colima는 시작했지만 현재 Docker 연결이 Colima가 아닙니다. Docker 컨텍스트를 확인하세요.' >&2; exit 1; }
+    check_container_connection
+    printf '%s\n' 'Colima와 Docker 연결을 확인했습니다. 모델 준비 및 실행을 누르세요.'
+    ;;
   configure-colima)
     command -v colima >/dev/null 2>&1 || { printf '%s\n' 'Colima가 필요합니다.' >&2; exit 1; }
     [ "$#" -eq 3 ] || { printf '%s\n' 'CPU 개수와 메모리(GiB)를 입력하세요.' >&2; exit 1; }
@@ -64,19 +118,21 @@ case "${1:-}" in
     case "$1" in
       start)
         check_container_memory
-        printf '모델 저장 위치: %s\n' "$state_root/vllm-sr/engine/vllm-sr--Decision-1.0-Sol-2B/models"
+        printf '모델 저장 위치: %s\n' "$state_root/vllm-sr/engine/$model_dir/models"
         printf '%s\n' '모델 준비 제한시간: 최대 2시간. 다운로드와 CPU 로딩 상태를 확인하세요.'
         export VLLM_SRUN_READY_TIMEOUT=2h
-        exec vllm-sr serve vllm-sr/Decision-1.0-Sol-2B --engine --platform cpu --startup-timeout 7500 --recipe-env VLLM_SRUN_READY_TIMEOUT ;;
-      status) exec vllm-sr status ;;
+        exec vllm-sr serve "$model_id" --engine --platform cpu --startup-timeout 7500 --recipe-env VLLM_SRUN_READY_TIMEOUT ;;
+      status) check_container_connection; exec vllm-sr status ;;
       stop) exec vllm-sr stop ;;
       delete)
-        cache="$state_root/vllm-sr/engine/vllm-sr--Decision-1.0-Sol-2B/models"
+        cache="$state_root/vllm-sr/engine/$model_dir/models"
         [ ! -L "$model_root" ] && [ ! -L "$state_root" ] && [ ! -L "$state_root/vllm-sr" ] && [ ! -L "$state_root/vllm-sr/engine" ] && [ ! -L "$(dirname "$cache")" ] && [ ! -L "$cache" ] || { printf '%s\n' '심볼릭 링크가 포함된 저장 위치는 삭제할 수 없습니다.' >&2; exit 1; }
-        vllm-sr stop || { printf '%s\n' '런타임 종료를 확인하지 못해 모델을 삭제하지 않았습니다.' >&2; exit 1; }
+        check_container_connection || { printf '%s\n' '실행 중인 모델 여부를 확인하지 못해 삭제하지 않았습니다.' >&2; exit 1; }
+        running=$("$runtime" ps --filter 'name=^/vllm-sr-router-container$' --format '{{.Names}}') || { printf '%s\n' '실행 중인 모델을 확인하지 못했습니다.' >&2; exit 1; }
+        [ -z "$running" ] || { printf '%s\n' '실행 중인 모델을 먼저 종료한 뒤 삭제하세요.' >&2; exit 1; }
         if [ -d "$cache" ]; then rm -rf -- "$cache"; printf '모델 캐시 삭제 완료: %s\n' "$cache"; else printf '%s\n' '삭제할 모델 캐시가 없습니다.'; fi
         ;;
     esac
     ;;
-  *) printf '%s\n' '사용법: ./scripts/macos/model.sh {install|start|status|stop|delete|configure-colima}' ; exit 1 ;;
+  *) printf '%s\n' '사용법: ./scripts/macos/model.sh {install|prepare-start|start|status|stop|delete|start-colima|configure-colima}' ; exit 1 ;;
 esac

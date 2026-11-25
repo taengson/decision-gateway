@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +16,56 @@ import (
 	"strings"
 	"time"
 )
+
+type ModelPrerequisites struct {
+	RuntimeInstalled bool   `json:"runtime_installed"`
+	DockerContext    string `json:"docker_context"`
+	DockerReady      bool   `json:"docker_ready"`
+	ModelReady       bool   `json:"model_ready"`
+	RunningModel     string `json:"running_model"`
+}
+
+func supportedModel(model string) bool {
+	return model == "vllm-sr/Decision-1.0-Sol-2B" || model == "vllm-sr/Decision-2.0-Kai-0.6B"
+}
+
+func (s *Service) ModelPrerequisites(modelName string) ModelPrerequisites {
+	var result ModelPrerequisites
+	home, _ := os.UserHomeDir()
+	if info, err := os.Stat(filepath.Join(home, ".local", "bin", "vllm-sr")); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0 {
+		result.RuntimeInstalled = true
+	}
+	if _, err := exec.LookPath("vllm-sr"); err == nil {
+		result.RuntimeInstalled = true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if out, err := exec.CommandContext(ctx, "docker", "context", "show").Output(); err == nil {
+		result.DockerContext = strings.TrimSpace(string(out))
+	}
+	result.DockerReady = exec.CommandContext(ctx, "docker", "info", "--format", "{{.MemTotal}}").Run() == nil
+	client := http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{Proxy: nil}}
+	resp, err := client.Get("http://127.0.0.1:8899/v1/systemone/models")
+	if err == nil {
+		defer resp.Body.Close()
+		var payload struct {
+			Models []struct {
+				Name string `json:"name"`
+			} `json:"models"`
+		}
+		if resp.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&payload) == nil {
+			for _, model := range payload.Models {
+				if supportedModel(model.Name) {
+					result.RunningModel = model.Name
+				}
+				if model.Name == modelName {
+					result.ModelReady = true
+				}
+			}
+		}
+	}
+	return result
+}
 
 type ContainerMemory struct {
 	Context string `json:"context"`
@@ -88,20 +140,25 @@ func (s *Service) ContainerMemory() (ContainerMemory, error) {
 }
 
 type ModelStatus struct {
-	Action     string     `json:"action"`
-	Message    string     `json:"message"`
-	Busy       bool       `json:"busy"`
-	StartedAt  *time.Time `json:"started_at,omitempty"`
-	Failed     bool       `json:"failed"`
-	Summary    string     `json:"summary"`
-	ActivityAt *time.Time `json:"activity_at,omitempty"`
-	CacheBytes int64      `json:"cache_bytes"`
+	Action         string     `json:"action"`
+	Message        string     `json:"message"`
+	Busy           bool       `json:"busy"`
+	StartedAt      *time.Time `json:"started_at,omitempty"`
+	Failed         bool       `json:"failed"`
+	Summary        string     `json:"summary"`
+	ActivityAt     *time.Time `json:"activity_at,omitempty"`
+	CacheBytes     int64      `json:"cache_bytes"`
+	CacheChangedAt *time.Time `json:"cache_changed_at,omitempty"`
 }
 
 func (s *Service) ModelStatus() ModelStatus {
 	s.modelMu.Lock()
 	defer s.modelMu.Unlock()
 	status := ModelStatus{Action: s.modelAction, Message: s.modelMessage, Busy: s.modelRunning, Failed: s.modelFailed, Summary: s.modelSummary, CacheBytes: s.modelCacheBytes}
+	if !s.modelCacheChangedAt.IsZero() {
+		t := s.modelCacheChangedAt
+		status.CacheChangedAt = &t
+	}
 	if !s.modelActivityAt.IsZero() {
 		t := s.modelActivityAt
 		status.ActivityAt = &t
@@ -121,11 +178,18 @@ func (s *Service) ModelAction(action string) error {
 	return s.modelActionWithArgs(action)
 }
 
+func (s *Service) ModelActionForModel(action, model string) error {
+	if !supportedModel(model) || (action != "start" && action != "prepare-start" && action != "delete") {
+		return errors.New("지원하지 않는 모델 또는 작업입니다")
+	}
+	return s.modelActionWithArgs(action, model)
+}
+
 func (s *Service) modelActionWithArgs(action string, args ...string) error {
 	if runtime.GOOS != "darwin" {
 		return errors.New("모델 스크립트는 현재 macOS에서만 지원됩니다")
 	}
-	if action != "install" && action != "start" && action != "status" && action != "stop" && action != "delete" && action != "configure-colima" {
+	if action != "install" && action != "start" && action != "prepare-start" && action != "status" && action != "stop" && action != "delete" && action != "configure-colima" && action != "start-colima" {
 		return errors.New("지원하지 않는 작업입니다")
 	}
 	exe, err := os.Executable()
@@ -161,14 +225,20 @@ func (s *Service) modelActionWithArgs(action string, args ...string) error {
 	s.modelMessage = ""
 	s.modelStartedAt = time.Now()
 	s.modelActivityAt = s.modelStartedAt
+	s.modelCacheChangedAt = s.modelStartedAt
 	s.modelCacheBytes = 0
 	s.modelFailed = false
 	s.modelSummary = ""
 	s.modelMu.Unlock()
 	go func() {
 		monitorDone := make(chan struct{})
-		if action == "start" {
-			go s.monitorModelFiles(filepath.Join(dir, "models", "runtime-state", "vllm-sr", "engine", "vllm-sr--Decision-1.0-Sol-2B", "models"), generation, monitorDone)
+		if action == "start" || action == "prepare-start" {
+			model := "vllm-sr/Decision-1.0-Sol-2B"
+			if len(args) > 0 {
+				model = args[0]
+			}
+			modelDir := strings.ReplaceAll(model, "/", "--")
+			go s.monitorModelFiles(filepath.Join(dir, "models", "runtime-state", "vllm-sr", "engine", modelDir, "models"), generation, monitorDone)
 		}
 		cmd := exec.Command("/bin/sh", append([]string{script, action}, args...)...)
 		home, _ := os.UserHomeDir()
@@ -218,6 +288,7 @@ func (s *Service) monitorModelFiles(root string, generation uint64, done <-chan 
 		s.modelMu.Lock()
 		if s.modelGeneration == generation && size != s.modelCacheBytes {
 			s.modelCacheBytes = size
+			s.modelCacheChangedAt = time.Now()
 			s.modelActivityAt = time.Now()
 		}
 		s.modelMu.Unlock()
@@ -226,7 +297,10 @@ func (s *Service) monitorModelFiles(root string, generation uint64, done <-chan 
 
 func modelErrorSummary(action, output string) string {
 	lower := strings.ToLower(output)
-	if action == "start" && (strings.Contains(lower, "vllm_srun_ready_timeout") || strings.Contains(lower, "did not become ready within")) {
+	if strings.Contains(output, "Colima의 Docker에 연결할 수 없습니다") {
+		return "Colima가 중지되었거나 Docker에 연결할 수 없습니다. 아래 Colima 설정에서 시작한 뒤 다시 시도하세요."
+	}
+	if (action == "start" || action == "prepare-start") && (strings.Contains(lower, "vllm_srun_ready_timeout") || strings.Contains(lower, "did not become ready within")) {
 		return "모델이 제한시간 안에 준비되지 않았습니다. 다운로드와 CPU 로딩에 시간이 더 필요할 수 있습니다. 기존 파일을 유지하고 다시 시도하세요."
 	}
 	if strings.Contains(lower, "another local runtime configuration operation is in progress") {

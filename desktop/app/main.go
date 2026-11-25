@@ -24,19 +24,20 @@ import (
 var assets embed.FS
 
 type Service struct {
-	manager         *desktop.Manager
-	diagMu          sync.Mutex
-	diagCancel      func()
-	modelMu         sync.Mutex
-	modelAction     string
-	modelMessage    string
-	modelRunning    bool
-	modelGeneration uint64
-	modelStartedAt  time.Time
-	modelFailed     bool
-	modelSummary    string
-	modelActivityAt time.Time
-	modelCacheBytes int64
+	manager             *desktop.Manager
+	diagMu              sync.Mutex
+	diagCancel          func()
+	modelMu             sync.Mutex
+	modelAction         string
+	modelMessage        string
+	modelRunning        bool
+	modelGeneration     uint64
+	modelStartedAt      time.Time
+	modelFailed         bool
+	modelSummary        string
+	modelActivityAt     time.Time
+	modelCacheChangedAt time.Time
+	modelCacheBytes     int64
 }
 
 func (s *Service) NewConfig() desktop.Config { return desktop.NewConfig() }
