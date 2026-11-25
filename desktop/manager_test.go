@@ -492,3 +492,26 @@ func TestViewStateNotBlockedByOperationLock(t *testing.T) {
 	}
 	m.op.Unlock()
 }
+
+func TestStartReportsPortInUse(t *testing.T) {
+	cli := binary(t)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	manager, err := OpenAt(cli, filepath.Join(t.TempDir(), "data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Shutdown(true)
+	if err = manager.Save(config(listener.Addr().String())); err != nil {
+		t.Fatal(err)
+	}
+	if err = manager.Start(); err == nil || !strings.Contains(err.Error(), "이미 사용 중") {
+		t.Fatalf("port conflict message: %v", err)
+	}
+	if manager.Status().State != StartFailed {
+		t.Fatalf("state: %v", manager.Status().State)
+	}
+}

@@ -1,5 +1,5 @@
 {
-  "listen": "127.0.0.1:8080",
+  "listen": "127.0.0.1:4040",
   "mappings": [
     { "prefix": "/web", "target_url": "http://127.0.0.1:8081", "type": "web" }
   ]

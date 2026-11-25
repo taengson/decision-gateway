@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -104,7 +105,13 @@ func main() {
 	listener, err := net.Listen("tcp", s.Addr)
 	if err != nil {
 		if reporter != nil {
-			reporter.Lifecycle("failed", "listen_failed")
+			code := "listen_failed"
+			if errors.Is(err, syscall.EADDRINUSE) {
+				code = "listen_in_use"
+			} else if errors.Is(err, syscall.EADDRNOTAVAIL) {
+				code = "listen_address_unavailable"
+			}
+			reporter.Lifecycle("failed", code)
 			reporter.Flush()
 		}
 		log.Printf("server stopped: %v", err)

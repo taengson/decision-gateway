@@ -67,6 +67,42 @@ func (s *Service) ModelPrerequisites(modelName string) ModelPrerequisites {
 	return result
 }
 
+// ModelAvailability checks the local System One endpoint without changing runtime state.
+type ModelAvailability struct {
+	Reachable bool     `json:"reachable"`
+	Models    []string `json:"models"`
+}
+
+func (s *Service) ModelAvailability() ModelAvailability {
+	client := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{Proxy: nil}}
+	return checkModelAvailability(client, "http://127.0.0.1:8899/v1/systemone/models")
+}
+
+func checkModelAvailability(client *http.Client, endpoint string) ModelAvailability {
+	var result ModelAvailability
+	resp, err := client.Get(endpoint)
+	if err != nil {
+		return result
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return result
+	}
+	var payload struct {
+		Models []struct {
+			Name string `json:"name"`
+		} `json:"models"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&payload) != nil || payload.Models == nil {
+		return result
+	}
+	result.Reachable = true
+	for _, model := range payload.Models {
+		result.Models = append(result.Models, model.Name)
+	}
+	return result
+}
+
 type ContainerMemory struct {
 	Context string `json:"context"`
 	Bytes   int64  `json:"bytes"`

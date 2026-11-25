@@ -147,6 +147,12 @@ func TestRootWebRouting(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if path == "/" && resp.Header.Get("Cache-Control") != "no-store" {
+			t.Fatalf("root HTML cache control: %q", resp.Header.Get("Cache-Control"))
+		}
+		if path == "/static/loader.js" && resp.Header.Get("Cache-Control") == "no-store" {
+			t.Fatal("static asset cache changed")
+		}
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("%s: %d", path, resp.StatusCode)
@@ -248,5 +254,38 @@ func TestStreamFailureDoesNotRetryPost(t *testing.T) {
 	}
 	if calls.Load() != 1 {
 		t.Fatalf("POST count: %d", calls.Load())
+	}
+}
+
+func TestRootRelativeRequestsUseReferringWebMapping(t *testing.T) {
+	service := func(name string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, name+":"+r.URL.Path) }))
+	}
+	talk := service("talk")
+	defer talk.Close()
+	root := service("root")
+	defer root.Close()
+	talkURL, _ := url.Parse(talk.URL)
+	rootURL, _ := url.Parse(root.URL)
+	g := New(&config.Config{Mappings: []config.Mapping{{Prefix: "/talk", ID: "talk", Type: "web", Target: talkURL}, {Prefix: "/open", ID: "root", Type: "web", WebRoot: true, Target: rootURL}, {Prefix: "/api", ID: "registered", Type: "api", Target: rootURL}}})
+	for _, tc := range []struct{ name, path, referer, want string }{
+		{"talk root API", "/api/jobs", "http://gateway/talk/", "root:/jobs"},
+		{"talk unregistered API", "/v1/jobs", "http://gateway/talk/", "talk:/v1/jobs"},
+		{"root remains root after previous web page", "/", "http://gateway/talk/", "root:/"},
+		{"root application", "/v1/jobs", "http://gateway/", "root:/v1/jobs"},
+		{"foreign referrer", "/v1/jobs", "http://other/talk/", "root:/v1/jobs"},
+		{"without referrer", "/v1/jobs", "", "root:/v1/jobs"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest("GET", "http://gateway"+tc.path, nil)
+			if tc.referer != "" {
+				req.Header.Set("Referer", tc.referer)
+			}
+			w := httptest.NewRecorder()
+			g.ServeHTTP(w, req)
+			if w.Code != 200 || w.Body.String() != tc.want {
+				t.Fatalf("status=%d body=%q", w.Code, w.Body.String())
+			}
+		})
 	}
 }

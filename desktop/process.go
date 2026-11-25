@@ -60,8 +60,17 @@ func (m *Manager) start(v *version) error {
 	if m.process == nil && m.state != RecoveryFailed {
 		m.state = StartFailed
 	}
+	code := p.startCode
 	m.mu.Unlock()
-	return errors.New("start failed")
+	switch code {
+	case "listen_in_use":
+		return errors.New("수신 주소의 포트가 이미 사용 중입니다. 서비스 설정에서 다른 포트를 선택하거나 사용 중인 프로그램을 확인하세요")
+	case "listen_address_unavailable":
+		return errors.New("수신 IP 주소를 사용할 수 없습니다. 서비스 설정에서 이 PC에 할당된 주소를 확인하세요")
+	case "listen_failed":
+		return errors.New("수신 주소를 열 수 없습니다. IP 주소, 포트와 권한을 확인하세요")
+	}
+	return errors.New("게이트웨이를 시작하지 못했습니다. 설정과 실행 환경을 확인하세요")
 }
 func (m *Manager) failedStart(p *child) {
 	m.mu.Lock()
@@ -118,6 +127,10 @@ func (m *Manager) event(p *child, e Event) {
 		return
 	}
 	switch e.Type {
+	case "failed":
+		if m.state == Starting && (e.Code == "listen_in_use" || e.Code == "listen_address_unavailable" || e.Code == "listen_failed") {
+			p.startCode = e.Code
+		}
 	case "ready":
 		if m.state == Starting {
 			m.state = Running

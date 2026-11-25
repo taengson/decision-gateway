@@ -59,7 +59,7 @@ func TestManagementEventsAndParentEOF(t *testing.T) {
 	if failedErr == nil {
 		t.Fatal("occupied port unexpectedly succeeded")
 	}
-	if err := json.Unmarshal(failedOut, &e); err != nil || e.Type != "failed" || e.Code != "listen_failed" {
+	if err := json.Unmarshal(failedOut, &e); err != nil || e.Type != "failed" || e.Code != "listen_in_use" {
 		t.Fatalf("invalid bind failure event: %s %v", failedOut, err)
 	}
 	cmd := exec.Command(bin, "-config", config, "-events-json", "-parent-stdin")

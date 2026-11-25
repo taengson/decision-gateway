@@ -20,6 +20,12 @@ type Config struct {
 	Listen   string    `json:"listen,omitempty"`
 	Mappings []Mapping `json:"mappings"`
 	Private  *Private  `json:"private,omitempty"`
+	Decision *Decision `json:"decision,omitempty"`
+}
+type Decision struct {
+	Enabled        bool   `json:"enabled"`
+	Model          string `json:"model"`
+	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
 }
 type Mapping struct {
 	Prefix     string `json:"prefix"`
@@ -38,7 +44,7 @@ type Private struct {
 	ClientCIDRs  []string `json:"client_cidrs"`
 }
 
-func NewConfig() Config { return Config{Listen: "127.0.0.1:8080", Mappings: []Mapping{}} }
+func NewConfig() Config { return Config{Listen: "127.0.0.1:4040", Mappings: []Mapping{}} }
 
 // Import converts relative references without touching the source or referenced files.
 // tlsDir must be explicitly supplied and absolute if either TLS path is relative.

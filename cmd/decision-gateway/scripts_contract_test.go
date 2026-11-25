@@ -226,7 +226,7 @@ func TestUnixScriptContracts(t *testing.T) {
 			t.Fatalf("build real CLI: %v: %s", err, out)
 		}
 		run(t, f, wrapper+"/run.sh", 0, nil, "--binary", binary, "--check")
-		t.Run("default startup on port 8080", func(t *testing.T) {
+		t.Run("default startup on port 4040", func(t *testing.T) {
 			dist := filepath.Join(f.root, "dist", runtime.GOOS+"-"+runtime.GOARCH)
 			if err := os.MkdirAll(dist, 0755); err != nil {
 				t.Fatal(err)
@@ -238,9 +238,9 @@ func TestUnixScriptContracts(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dist, "decision-gateway"), data, 0755); err != nil {
 				t.Fatal(err)
 			}
-			listener, err := net.Listen("tcp", "127.0.0.1:8080")
+			listener, err := net.Listen("tcp", "127.0.0.1:4040")
 			if err != nil {
-				t.Skipf("port 8080 unavailable; existing processes are untouched: %v", err)
+				t.Skipf("port 4040 unavailable; existing processes are untouched: %v", err)
 			}
 			listener.Close()
 			cmd := exec.Command(filepath.Join(f.root, "scripts", wrapper, "run.sh"), "--cli")
@@ -259,7 +259,7 @@ func TestUnixScriptContracts(t *testing.T) {
 					t.Fatalf("gateway exited before startup: %v", err)
 				default:
 				}
-				conn, err := net.DialTimeout("tcp", "127.0.0.1:8080", 100*time.Millisecond)
+				conn, err := net.DialTimeout("tcp", "127.0.0.1:4040", 100*time.Millisecond)
 				if err == nil {
 					conn.Close()
 					return

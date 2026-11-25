@@ -97,3 +97,15 @@ section{padding:22px 26px;border-radius:12px}
 .mapping-diagnostic .field-help,.mapping-diagnostic .diagnostic-result{margin:0}
 .mapping-footer button{flex:none;padding:7px 10px}
 @media(max-width:650px){.api-key-entry{align-items:stretch;flex-direction:column}.api-key-actions{flex-wrap:wrap}.mapping-footer{align-items:flex-start}.mapping-diagnostic{align-items:flex-start;flex-direction:column;gap:5px}}
+.overview-model{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:10px;padding:14px 16px;border:1px solid #e1eae4;border-radius:10px;background:#fafcfb}
+.overview-model h3{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:16px}
+.overview-model p{margin:4px 0;color:#687d71;line-height:1.45}
+.overview-model .overview-model-error{color:#a73932}
+.overview-model-actions{margin:0;flex-shrink:0}
+@media(max-width:750px){.overview-model{align-items:flex-start;flex-direction:column}}
+.overview-model-main{flex:1;min-width:0}
+.overview-model-select{max-width:280px;margin:8px 0}
+.overview-model-select select{margin-top:4px;padding:7px 9px}
+.overview-discovery{margin:9px 0 3px}
+.collapsible-panel>summary{cursor:pointer;font-size:14px;font-weight:700;color:#334c40}
+.collapsible-panel[open]>summary{margin-bottom:10px}

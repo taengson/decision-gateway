@@ -160,3 +160,40 @@ func TestPrivateNetworkHTTPMapping(t *testing.T) {
 		t.Fatal("API key or target was not loaded")
 	}
 }
+
+func TestDecisionSettingsValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw string
+		valid     bool
+	}{
+		{"kai", `{"decision":{"enabled":true,"model":"vllm-sr/Decision-2.0-Kai-0.6B","timeout_seconds":20},"mappings":[{"prefix":"/web","target_url":"http://127.0.0.1:8081"}]}`, true},
+		{"unsupported", `{"decision":{"enabled":true,"model":"other"},"mappings":[{"prefix":"/web","target_url":"http://127.0.0.1:8081"}]}`, false},
+		{"timeout", `{"decision":{"enabled":true,"model":"vllm-sr/Decision-2.0-Kai-0.6B","timeout_seconds":121},"mappings":[{"prefix":"/web","target_url":"http://127.0.0.1:8081"}]}`, false},
+		{"reserved", `{"decision":{"enabled":true,"model":"vllm-sr/Decision-2.0-Kai-0.6B"},"mappings":[{"prefix":"/__gateway/find","target_url":"http://127.0.0.1:8081"}]}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.json")
+			if err := os.WriteFile(path, []byte(tc.raw), 0600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := config.Load(path)
+			if (err == nil) != tc.valid {
+				t.Fatalf("valid=%v error=%v", tc.valid, err)
+			}
+		})
+	}
+}
+
+func TestDefaultListenPort(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"mappings":[{"prefix":"/web","target_url":"http://127.0.0.1:8081"}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Listen != "127.0.0.1:4040" {
+		t.Fatalf("default listen: %s", c.Listen)
+	}
+}

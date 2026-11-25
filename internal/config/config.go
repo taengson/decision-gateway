@@ -40,6 +40,14 @@ type Config struct {
 	Listen   string    `json:"listen,omitempty"`
 	Mappings []Mapping `json:"mappings"`
 	Private  *Private  `json:"private,omitempty"`
+	Decision *Decision `json:"decision,omitempty"`
+}
+
+// Decision enables local, browser-only service discovery.
+type Decision struct {
+	Enabled        bool   `json:"enabled"`
+	Model          string `json:"model"`
+	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
 }
 
 // Private enables a directly exposed HTTPS listener restricted to trusted clients.
@@ -72,7 +80,7 @@ func Load(path string) (*Config, error) {
 		return nil, errors.New("configuration must contain exactly one JSON value")
 	}
 	if c.Listen == "" {
-		c.Listen = "127.0.0.1:8080"
+		c.Listen = "127.0.0.1:4040"
 	}
 	host, port, err := net.SplitHostPort(c.Listen)
 	ip := net.ParseIP(host)
@@ -88,6 +96,17 @@ func Load(path string) (*Config, error) {
 			return nil, err
 		}
 	}
+	if c.Decision != nil && c.Decision.Enabled {
+		if c.Decision.Model != "vllm-sr/Decision-1.0-Sol-2B" && c.Decision.Model != "vllm-sr/Decision-2.0-Kai-0.6B" {
+			return nil, errors.New("invalid decision model")
+		}
+		if c.Decision.TimeoutSeconds == 0 {
+			c.Decision.TimeoutSeconds = 20
+		}
+		if c.Decision.TimeoutSeconds < 1 || c.Decision.TimeoutSeconds > 120 {
+			return nil, errors.New("invalid decision timeout")
+		}
+	}
 	if len(c.Mappings) == 0 {
 		return nil, errors.New("at least one mapping is required")
 	}
@@ -95,6 +114,9 @@ func Load(path string) (*Config, error) {
 		m := &c.Mappings[i]
 		if err := ValidatePath(m.Prefix); err != nil || m.Prefix == "/" || strings.HasSuffix(m.Prefix, "/") || strings.ContainsAny(m.Prefix, "%?#") {
 			return nil, fmt.Errorf("invalid prefix %q", m.Prefix)
+		}
+		if c.Decision != nil && c.Decision.Enabled && (m.Prefix == "/__gateway" || strings.HasPrefix(m.Prefix, "/__gateway/")) {
+			return nil, errors.New("reserved decision path")
 		}
 		if m.Type == "" {
 			m.Type = "web"

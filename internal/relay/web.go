@@ -13,6 +13,32 @@ func within(path, prefix string) bool {
 	return prefix == "" || prefix == "/" || path == prefix || strings.HasPrefix(path, prefix+"/")
 }
 
+// webReferrerMapping routes root-relative browser requests from a registered
+// web page back to that web service. Explicit registered request paths retain
+// priority; callers must not use this as authentication or a session binding.
+func webReferrerMapping(r *http.Request, mappings []config.Mapping) string {
+	if r.URL.Path == "/" {
+		return ""
+	}
+	ref, err := url.Parse(r.Referer())
+	if err != nil || ref == nil || ref.User != nil || ref.Host == "" || !strings.EqualFold(ref.Host, r.Host) {
+		return ""
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	if !strings.EqualFold(ref.Scheme, scheme) || config.ValidatePath(ref.EscapedPath()) != nil {
+		return ""
+	}
+	for _, m := range mappings {
+		if m.Type == "web" && !m.WebRoot && (m.Active == nil || *m.Active) && (ref.Path == m.Prefix || strings.HasPrefix(ref.Path, m.Prefix+"/")) {
+			return m.ID
+		}
+	}
+	return ""
+}
+
 func rewriteWebResponse(resp *http.Response, m *config.Mapping, private *config.Private) error {
 	publicPrefix := m.Prefix
 	if m.WebRoot {

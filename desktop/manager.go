@@ -107,6 +107,7 @@ type child struct {
 	runID      string
 	generation uint64
 	version    *version
+	startCode  string
 }
 type Manager struct {
 	op         sync.Mutex
@@ -604,7 +605,7 @@ func (m *Manager) Apply(c Config, confirmed bool) error {
 		m.mu.Lock()
 		m.syncMirrorsLocked()
 		m.mu.Unlock()
-		return errors.New("start failed")
+		return e
 	}
 	before := m.manifest
 	m.manifest.Previous = old

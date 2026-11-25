@@ -18,12 +18,14 @@ import (
 )
 
 type Gateway struct {
-	mappings     []config.Mapping
-	transport    *http.Transport
-	apiTransport *http.Transport
-	slots        chan struct{}
-	private      *config.Private
-	observer     *events.Reporter
+	mappings      []config.Mapping
+	transport     *http.Transport
+	apiTransport  *http.Transport
+	slots         chan struct{}
+	private       *config.Private
+	observer      *events.Reporter
+	decision      *config.Decision
+	decisionSlots chan struct{}
 }
 
 // Observe attaches the optional management stream before serving requests.
@@ -37,7 +39,7 @@ func New(c *config.Config) *Gateway {
 	// idempotency headers, by opening a fresh connection for every request.
 	t.DisableKeepAlives = true
 	apiTransport.DisableKeepAlives = true
-	return &Gateway{mappings: append([]config.Mapping(nil), c.Mappings...), transport: t, apiTransport: apiTransport, slots: make(chan struct{}, 16), private: c.Private}
+	return &Gateway{mappings: append([]config.Mapping(nil), c.Mappings...), transport: t, apiTransport: apiTransport, slots: make(chan struct{}, 16), private: c.Private, decision: c.Decision, decisionSlots: make(chan struct{}, 2)}
 }
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -86,7 +88,27 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(400, "bad request")
 		return
 	}
-	serverID = routing.Decide(r.URL.Path, g.mappings)
+	explicitID := routing.Match(r.URL.Path, g.mappings)
+	referredID := ""
+	if explicitID == "" && !directBrowserNavigation(r) {
+		referredID = webReferrerMapping(r, g.mappings)
+	}
+	if g.decision != nil && g.decision.Enabled {
+		if r.URL.Path == "/__gateway/find" {
+			status = g.serveDiscovery(w, r, true)
+			return
+		}
+		// Browser address-bar navigation may use discovery even with a root web app;
+		// its assets and same-origin app navigations continue using the fallback.
+		if explicitID == "" && referredID == "" && browserNavigation(r) && (routing.Decide(r.URL.Path, g.mappings) == "" || directBrowserNavigation(r)) {
+			status = g.serveDiscovery(w, r, false)
+			return
+		}
+	}
+	serverID = referredID
+	if serverID == "" {
+		serverID = routing.Decide(r.URL.Path, g.mappings)
+	}
 	if serverID == "" {
 		serverID = "-"
 		fail(404, "not found")
@@ -152,7 +174,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(ctx)
 	target := mapping.Target
 	publicPrefix := mapping.Prefix
-	if mapping.WebRoot && !strings.HasPrefix(r.URL.Path, mapping.Prefix+"/") && r.URL.Path != mapping.Prefix {
+	if referredID != "" || (mapping.WebRoot && !strings.HasPrefix(r.URL.Path, mapping.Prefix+"/") && r.URL.Path != mapping.Prefix) {
 		publicPrefix = ""
 	}
 	suffix := strings.TrimPrefix(r.URL.Path, publicPrefix)
@@ -195,6 +217,11 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			status = resp.StatusCode
+			// An unmatched URL may later become a model discovery input. Avoid
+			// caching the root application's HTML under that unrelated path.
+			if mapping.WebRoot && publicPrefix == "" && strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "text/html") {
+				resp.Header.Set("Cache-Control", "no-store")
+			}
 			if mapping.Type == "web" {
 				return rewriteWebResponse(resp, mapping, g.private)
 			}
