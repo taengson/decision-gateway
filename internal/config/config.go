@@ -43,6 +43,12 @@ type Config struct {
 	Decision *Decision `json:"decision,omitempty"`
 }
 
+const DefaultDecisionModel = "vllm-sr/Vela-2.0-0.8B"
+
+func SupportedDecisionModel(model string) bool {
+	return model == DefaultDecisionModel || model == "vllm-sr/Decision-2.0-Kai-0.6B"
+}
+
 // Decision enables local, browser-only service discovery.
 type Decision struct {
 	Enabled        bool   `json:"enabled"`
@@ -97,7 +103,10 @@ func Load(path string) (*Config, error) {
 		}
 	}
 	if c.Decision != nil && c.Decision.Enabled {
-		if c.Decision.Model != "vllm-sr/Decision-1.0-Sol-2B" && c.Decision.Model != "vllm-sr/Decision-2.0-Kai-0.6B" {
+		if c.Decision.Model == "" {
+			c.Decision.Model = DefaultDecisionModel
+		}
+		if !SupportedDecisionModel(c.Decision.Model) {
 			return nil, errors.New("invalid decision model")
 		}
 		if c.Decision.TimeoutSeconds == 0 {

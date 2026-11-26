@@ -342,6 +342,7 @@ func TestViewStateSeparatesSavedAndRunning(t *testing.T) {
 		t.Fatal(vs)
 	}
 	a := config(freePort(t))
+	a.Decision = &Decision{Enabled: true, Model: "vllm-sr/Decision-2.0-Kai-0.6B"}
 	if e = m.Save(a); e != nil {
 		t.Fatal(e)
 	}
@@ -358,6 +359,9 @@ func TestViewStateSeparatesSavedAndRunning(t *testing.T) {
 	if vs.State != Running || vs.PendingApply || vs.RunningVersion != vs.SavedVersion || vs.StartedAt == nil || len(vs.Services) != 1 || vs.Services[0].Prefix != "/web" {
 		t.Fatal(vs)
 	}
+	if vs.RunningDecision == nil || vs.RunningDecision.Model != "vllm-sr/Decision-2.0-Kai-0.6B" {
+		t.Fatalf("running model missing: %+v", vs.RunningDecision)
+	}
 	// Saving a different draft must not touch the running version or its services.
 	if e = m.Save(apiConfig(freePort(t))); e != nil {
 		t.Fatal(e)
@@ -365,6 +369,9 @@ func TestViewStateSeparatesSavedAndRunning(t *testing.T) {
 	vs = m.ViewState()
 	if vs.State != Running || !vs.PendingApply || vs.RunningVersion == vs.SavedVersion {
 		t.Fatal("save-only draft must be pending apply without changing running", vs)
+	}
+	if vs.RunningDecision == nil || vs.RunningDecision.Model != "vllm-sr/Decision-2.0-Kai-0.6B" {
+		t.Fatalf("save changed running model: %+v", vs.RunningDecision)
 	}
 	if len(vs.Services) != 1 || vs.Services[0].Prefix != "/web" {
 		t.Fatal("running services must reflect the running version, not the save", vs.Services)

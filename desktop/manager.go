@@ -71,14 +71,15 @@ type ServiceInfo struct {
 // the plan requires: saved version, actually running version, and whether a
 // save is pending apply or a ready-confirmed recovery is available.
 type ViewState struct {
-	State          State         `json:"state"`
-	RecoveryError  bool          `json:"recovery_error"`
-	StartedAt      *time.Time    `json:"started_at,omitempty"`
-	SavedVersion   string        `json:"saved_version"`
-	RunningVersion string        `json:"running_version"`
-	PendingApply   bool          `json:"pending_apply"`
-	Recoverable    bool          `json:"recoverable"`
-	Services       []ServiceInfo `json:"services"`
+	State           State         `json:"state"`
+	RecoveryError   bool          `json:"recovery_error"`
+	StartedAt       *time.Time    `json:"started_at,omitempty"`
+	SavedVersion    string        `json:"saved_version"`
+	RunningVersion  string        `json:"running_version"`
+	PendingApply    bool          `json:"pending_apply"`
+	Recoverable     bool          `json:"recoverable"`
+	Services        []ServiceInfo `json:"services"`
+	RunningDecision *Decision     `json:"running_decision,omitempty"`
 
 	Total, Errors4, Errors5, Dropped uint64
 	DurationTotal                    int64
@@ -224,6 +225,7 @@ func (m *Manager) ViewState() ViewState {
 	// CLI work and touches no secret content, so it stays outside the lock.
 	if runV != nil {
 		if c, e := m.readVersion(runV); e == nil {
+			vs.RunningDecision = c.Decision
 			for _, mp := range c.Mappings {
 				active := true
 				if mp.Active != nil {

@@ -14,12 +14,24 @@ import (
 )
 
 func TestDiscoveryAndExistingRouting(t *testing.T) {
+	for _, model := range []string{config.DefaultDecisionModel, "vllm-sr/Decision-2.0-Kai-0.6B"} {
+		t.Run(model, func(t *testing.T) { testDiscoveryAndExistingRouting(t, model) })
+	}
+}
+
+func testDiscoveryAndExistingRouting(t *testing.T, selectedModel string) {
 	var modelCalls atomic.Int32
 	var choice atomic.Value
 	choice.Store("service_1")
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		modelCalls.Add(1)
 		body, _ := io.ReadAll(r.Body)
+		var request struct {
+			Model string `json:"model"`
+		}
+		if json.Unmarshal(body, &request) != nil || request.Model != selectedModel {
+			t.Errorf("wrong decision model: %s", body)
+		}
 		if strings.Contains(string(body), "secret") || strings.Contains(string(body), "127.0.0.1") || strings.Contains(string(body), "queryvalue") {
 			t.Error("private data sent to model")
 		}
@@ -32,7 +44,7 @@ func TestDiscoveryAndExistingRouting(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "upstream") }))
 	defer upstream.Close()
 	u, _ := url.Parse(upstream.URL)
-	cfg := &config.Config{Decision: &config.Decision{Enabled: true, Model: "vllm-sr/Decision-2.0-Kai-0.6B", TimeoutSeconds: 2}, Mappings: []config.Mapping{{Prefix: "/talk", ID: "talk-id", Type: "web", Target: u, Criteria: "음성 전사"}, {Prefix: "/api", ID: "api-id", Type: "api", Target: u, Criteria: "모델 API"}}}
+	cfg := &config.Config{Decision: &config.Decision{Enabled: true, Model: selectedModel, TimeoutSeconds: 2}, Mappings: []config.Mapping{{Prefix: "/talk", ID: "talk-id", Type: "web", Target: u, Criteria: "음성 전사"}, {Prefix: "/api", ID: "api-id", Type: "api", Target: u, Criteria: "모델 API"}}}
 	g := New(cfg)
 	call := func(path, accept string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("GET", "http://gateway"+path, nil)

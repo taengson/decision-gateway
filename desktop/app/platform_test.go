@@ -326,11 +326,11 @@ func TestModelPrerequisitesWith(t *testing.T) {
 	if !got.Connected || !got.MemoryKnown || got.ContainerContext != "colima" || got.ContainerRuntime != "docker" {
 		t.Fatalf("%+v", got)
 	}
-	invalid := modelPrerequisitesWith("linux", unpinnedSelector("linux", fakeGetenv(map[string]string{"CONTAINER_RUNTIME": "nerdctl"}), lookPath), lookPath, command.run, "vllm-sr/Decision-1.0-Sol-2B")
+	invalid := modelPrerequisitesWith("linux", unpinnedSelector("linux", fakeGetenv(map[string]string{"CONTAINER_RUNTIME": "nerdctl"}), lookPath), lookPath, command.run, "vllm-sr/Decision-2.0-Kai-0.6B")
 	if !invalid.Supported || invalid.Connected || !strings.Contains(invalid.Guidance, "CONTAINER_RUNTIME") {
 		t.Fatalf("%+v", invalid)
 	}
-	unsupported := modelPrerequisitesWith("windows", unpinnedSelector("windows", fakeGetenv(nil), lookPath), lookPath, command.run, "vllm-sr/Decision-1.0-Sol-2B")
+	unsupported := modelPrerequisitesWith("windows", unpinnedSelector("windows", fakeGetenv(nil), lookPath), lookPath, command.run, "vllm-sr/Decision-2.0-Kai-0.6B")
 	if unsupported.Supported || unsupported.OS != "windows" || unsupported.Guidance == "" {
 		t.Fatalf("%+v", unsupported)
 	}

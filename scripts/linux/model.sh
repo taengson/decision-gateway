@@ -6,7 +6,7 @@ project_dir=$(CDPATH= cd -- "$script_dir/../.." && pwd)
 model_root="$project_dir/models"
 state_root="$model_root/runtime-state"
 workspace="$model_root/workspace"
-model_id=${2:-vllm-sr/Decision-1.0-Sol-2B}
+model_id=${2:-vllm-sr/Vela-2.0-0.8B}
 
 host_os=unknown
 case $(uname -s) in Linux) host_os=linux;; Darwin) host_os=darwin;; esac
@@ -18,8 +18,8 @@ case $(uname -s) in Linux) host_os=linux;; Darwin) host_os=darwin;; esac
 case "${1:-}" in
   start|prepare-start|delete)
     case "$model_id" in
-      vllm-sr/Decision-1.0-Sol-2B) model_dir='vllm-sr--Decision-1.0-Sol-2B'; min_memory=7516192768; recommended=10 ;;
       vllm-sr/Decision-2.0-Kai-0.6B) model_dir='vllm-sr--Decision-2.0-Kai-0.6B'; min_memory=3221225472; recommended=4 ;;
+      vllm-sr/Vela-2.0-0.8B) model_dir='vllm-sr--Vela-2.0-0.8B'; min_memory=4294967296; recommended=6 ;;
       *) printf '%s\n' '지원하지 않는 모델입니다.' >&2; exit 1 ;;
     esac ;;
 esac
@@ -111,6 +111,9 @@ case "${1:-}" in
     cd "$workspace"
     case "$1" in
       start)
+        case "$model_id" in
+          vllm-sr/Vela-2.0-0.8B) printf '%s\n' 'Vela-2.0-0.8B: CPU에서는 요청마다 수초가 걸릴 수 있습니다.' ;;
+        esac
         check_container_memory || exit 1
         require_runtime_control || exit 1
         printf '모델 저장 위치: %s\n' "$state_root/vllm-sr/engine/$model_dir/models"

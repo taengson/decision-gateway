@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"decision-gateway/internal/config"
 )
 
 type ModelPrerequisites struct {
@@ -34,7 +36,7 @@ type ModelPrerequisites struct {
 }
 
 func supportedModel(model string) bool {
-	return model == "vllm-sr/Decision-1.0-Sol-2B" || model == "vllm-sr/Decision-2.0-Kai-0.6B"
+	return config.SupportedDecisionModel(model)
 }
 
 func (s *Service) ModelPrerequisites(modelName string) ModelPrerequisites {
@@ -87,7 +89,7 @@ func modelPrerequisitesWith(goos string, selectRuntime runtimeSelector, lookPath
 		}
 		if resp.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&payload) == nil {
 			for _, model := range payload.Models {
-				if supportedModel(model.Name) {
+				if model.Name != "" {
 					result.RunningModel = model.Name
 				}
 				if model.Name == modelName {
@@ -328,7 +330,7 @@ func (s *Service) modelActionWithArgs(action string, args ...string) error {
 	go func() {
 		monitorDone := make(chan struct{})
 		if action == "start" || action == "prepare-start" {
-			model := "vllm-sr/Decision-1.0-Sol-2B"
+			model := config.DefaultDecisionModel
 			if len(args) > 0 {
 				model = args[0]
 			}

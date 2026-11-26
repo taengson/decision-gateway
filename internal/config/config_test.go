@@ -166,7 +166,11 @@ func TestDecisionSettingsValidation(t *testing.T) {
 		name, raw string
 		valid     bool
 	}{
+		{"default", `{"decision":{"enabled":true},"mappings":[{"prefix":"/web","target_url":"http://127.0.0.1:8081"}]}`, true},
 		{"kai", `{"decision":{"enabled":true,"model":"vllm-sr/Decision-2.0-Kai-0.6B","timeout_seconds":20},"mappings":[{"prefix":"/web","target_url":"http://127.0.0.1:8081"}]}`, true},
+		{"vela2", `{"decision":{"enabled":true,"model":"vllm-sr/Vela-2.0-0.8B"},"mappings":[{"prefix":"/web","target_url":"http://127.0.0.1:8081"}]}`, true},
+		{"removed vela3", `{"decision":{"enabled":true,"model":"vllm-sr/vela3-lite"},"mappings":[{"prefix":"/web","target_url":"http://127.0.0.1:8081"}]}`, false},
+		{"removed sol", `{"decision":{"enabled":true,"model":"vllm-sr/Decision-1.0-Sol-2B"},"mappings":[{"prefix":"/web","target_url":"http://127.0.0.1:8081"}]}`, false},
 		{"unsupported", `{"decision":{"enabled":true,"model":"other"},"mappings":[{"prefix":"/web","target_url":"http://127.0.0.1:8081"}]}`, false},
 		{"timeout", `{"decision":{"enabled":true,"model":"vllm-sr/Decision-2.0-Kai-0.6B","timeout_seconds":121},"mappings":[{"prefix":"/web","target_url":"http://127.0.0.1:8081"}]}`, false},
 		{"reserved", `{"decision":{"enabled":true,"model":"vllm-sr/Decision-2.0-Kai-0.6B"},"mappings":[{"prefix":"/__gateway/find","target_url":"http://127.0.0.1:8081"}]}`, false},
@@ -176,9 +180,12 @@ func TestDecisionSettingsValidation(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tc.raw), 0600); err != nil {
 				t.Fatal(err)
 			}
-			_, err := config.Load(path)
+			loaded, err := config.Load(path)
 			if (err == nil) != tc.valid {
 				t.Fatalf("valid=%v error=%v", tc.valid, err)
+			}
+			if tc.name == "default" && loaded.Decision.Model != config.DefaultDecisionModel {
+				t.Fatalf("default model: %s", loaded.Decision.Model)
 			}
 		})
 	}

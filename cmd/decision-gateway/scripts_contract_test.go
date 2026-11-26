@@ -405,7 +405,7 @@ printf 'bash %s\n' "$*" >> "$BASH_RECORD"
 	}
 	// run executes scripts/linux/model.sh the same way the app does. The
 	// ambient CONTAINER_RUNTIME is stripped so every test controls it.
-	run := func(t *testing.T, want int, dockerInstalled, podmanInstalled bool, extraEnv []string, args ...string) string {
+	runForPlatform := func(t *testing.T, platform string, want int, dockerInstalled, podmanInstalled bool, extraEnv []string, args ...string) string {
 		t.Helper()
 		dirs := []string{tools}
 		if dockerInstalled {
@@ -425,7 +425,7 @@ printf 'bash %s\n' "$*" >> "$BASH_RECORD"
 		}
 		env = append(env, "PATH="+path, "DECISION_GATEWAY_MODEL_OS=linux", "VLLM_RECORD="+vllmRecord, "RUNTIME_RECORD="+runtimeRecord, "BASH_RECORD="+bashRecord, "FORBIDDEN_RECORD="+forbidden)
 		env = append(env, extraEnv...)
-		cmd := exec.Command("/bin/sh", append([]string{filepath.Join(root, "scripts", "linux", "model.sh")}, args...)...)
+		cmd := exec.Command("/bin/sh", append([]string{filepath.Join(root, "scripts", platform, "model.sh")}, args...)...)
 		cmd.Dir = filepath.Join(base, "somewhere else")
 		if err := os.MkdirAll(cmd.Dir, 0755); err != nil {
 			t.Fatal(err)
@@ -444,6 +444,9 @@ printf 'bash %s\n' "$*" >> "$BASH_RECORD"
 			t.Fatalf("%v: exit %d, want %d; output: %s", args, code, want, out)
 		}
 		return string(out)
+	}
+	run := func(t *testing.T, want int, dockerInstalled, podmanInstalled bool, extraEnv []string, args ...string) string {
+		return runForPlatform(t, "linux", want, dockerInstalled, podmanInstalled, extraEnv, args...)
 	}
 	stateRoot := filepath.Join(root, "models", "runtime-state")
 	cacheDir := func(modelDir string) string {
@@ -511,18 +514,18 @@ printf 'bash %s\n' "$*" >> "$BASH_RECORD"
 
 	t.Run("start passes cpu options runtime and cache location", func(t *testing.T) {
 		resetRecords()
-		out := run(t, 0, true, true, []string{"CONTAINER_RUNTIME=podman", "MOCK_PODMAN_MEM=16106127360"}, "start", "vllm-sr/Decision-1.0-Sol-2B")
+		out := run(t, 0, true, true, []string{"CONTAINER_RUNTIME=podman", "MOCK_PODMAN_MEM=16106127360"}, "start", "vllm-sr/Decision-2.0-Kai-0.6B")
 		if !strings.Contains(out, "컨테이너 런타임: podman") || !strings.Contains(out, "사용 가능 메모리") {
 			t.Fatalf("memory line missing: %s", out)
 		}
 		lines := strings.Split(strings.TrimSpace(readRecord(vllmRecord)), "\n")
 		last := lines[len(lines)-1]
-		want := "vllm-sr serve vllm-sr/Decision-1.0-Sol-2B --engine --platform cpu --startup-timeout 7500 --recipe-env VLLM_SRUN_READY_TIMEOUT --container-runtime podman" +
+		want := "vllm-sr serve vllm-sr/Decision-2.0-Kai-0.6B --engine --platform cpu --startup-timeout 7500 --recipe-env VLLM_SRUN_READY_TIMEOUT --container-runtime podman" +
 			"|XDG_STATE_HOME=" + stateRoot + "|VLLM_SRUN_READY_TIMEOUT=2h|CONTAINER_RUNTIME=podman"
 		if last != want {
 			t.Fatalf("serve arguments =\n%q\nwant\n%q", last, want)
 		}
-		if !strings.Contains(out, cacheDir("vllm-sr--Decision-1.0-Sol-2B")) {
+		if !strings.Contains(out, cacheDir("vllm-sr--Decision-2.0-Kai-0.6B")) {
 			t.Fatalf("cache path missing from output: %s", out)
 		}
 		assertNoSystemChanges(t)
@@ -530,7 +533,7 @@ printf 'bash %s\n' "$*" >> "$BASH_RECORD"
 
 	t.Run("start stops when memory is unknown or below minimum", func(t *testing.T) {
 		resetRecords()
-		out := run(t, 1, true, false, []string{"MOCK_DOCKER_MEM=10 GiB"}, "start", "vllm-sr/Decision-1.0-Sol-2B")
+		out := run(t, 1, true, false, []string{"MOCK_DOCKER_MEM=10 GiB"}, "start", "vllm-sr/Decision-2.0-Kai-0.6B")
 		if !strings.Contains(out, "확인할 수 없습니다") {
 			t.Fatalf("unknown memory guidance missing: %s", out)
 		}
@@ -538,7 +541,7 @@ printf 'bash %s\n' "$*" >> "$BASH_RECORD"
 			t.Fatalf("unknown memory must block serve: %s", readRecord(vllmRecord))
 		}
 		resetRecords()
-		out = run(t, 1, true, false, []string{"MOCK_DOCKER_MEM=1073741824"}, "start", "vllm-sr/Decision-1.0-Sol-2B")
+		out = run(t, 1, true, false, []string{"MOCK_DOCKER_MEM=1073741824"}, "start", "vllm-sr/Decision-2.0-Kai-0.6B")
 		if !strings.Contains(out, "메모리가 부족합니다") {
 			t.Fatalf("minimum memory guidance missing: %s", out)
 		}
@@ -653,12 +656,12 @@ printf 'bash %s\n' "$*" >> "$BASH_RECORD"
 
 	t.Run("delete refuses while a container runs", func(t *testing.T) {
 		resetRecords()
-		makeCache(t, "vllm-sr--Decision-1.0-Sol-2B")
-		out := run(t, 1, true, true, []string{"MOCK_PS_NAMES=vllm-sr-router-container"}, "delete", "vllm-sr/Decision-1.0-Sol-2B")
+		makeCache(t, "vllm-sr--Decision-2.0-Kai-0.6B")
+		out := run(t, 1, true, true, []string{"MOCK_PS_NAMES=vllm-sr-router-container"}, "delete", "vllm-sr/Decision-2.0-Kai-0.6B")
 		if !strings.Contains(out, "먼저 종료") {
 			t.Fatalf("running container refusal missing: %s", out)
 		}
-		if _, err := os.Stat(cacheDir("vllm-sr--Decision-1.0-Sol-2B")); err != nil {
+		if _, err := os.Stat(cacheDir("vllm-sr--Decision-2.0-Kai-0.6B")); err != nil {
 			t.Fatalf("cache must survive: %v", err)
 		}
 		assertNoSystemChanges(t)
@@ -666,12 +669,12 @@ printf 'bash %s\n' "$*" >> "$BASH_RECORD"
 
 	t.Run("delete refuses when a runtime cannot be inspected", func(t *testing.T) {
 		resetRecords()
-		makeCache(t, "vllm-sr--Decision-1.0-Sol-2B")
-		out := run(t, 1, true, true, []string{"MOCK_FAIL_PODMAN_INFO=1"}, "delete", "vllm-sr/Decision-1.0-Sol-2B")
+		makeCache(t, "vllm-sr--Decision-2.0-Kai-0.6B")
+		out := run(t, 1, true, true, []string{"MOCK_FAIL_PODMAN_INFO=1"}, "delete", "vllm-sr/Decision-2.0-Kai-0.6B")
 		if !strings.Contains(out, "확인하지 못했습니다") {
 			t.Fatalf("inspection refusal missing: %s", out)
 		}
-		if _, err := os.Stat(cacheDir("vllm-sr--Decision-1.0-Sol-2B")); err != nil {
+		if _, err := os.Stat(cacheDir("vllm-sr--Decision-2.0-Kai-0.6B")); err != nil {
 			t.Fatalf("cache must survive: %v", err)
 		}
 		assertNoSystemChanges(t)
@@ -679,12 +682,12 @@ printf 'bash %s\n' "$*" >> "$BASH_RECORD"
 
 	t.Run("delete refuses without any runtime", func(t *testing.T) {
 		resetRecords()
-		makeCache(t, "vllm-sr--Decision-1.0-Sol-2B")
-		out := run(t, 1, false, false, nil, "delete", "vllm-sr/Decision-1.0-Sol-2B")
+		makeCache(t, "vllm-sr--Decision-2.0-Kai-0.6B")
+		out := run(t, 1, false, false, nil, "delete", "vllm-sr/Decision-2.0-Kai-0.6B")
 		if !strings.Contains(out, "확인하지 못했습니다") {
 			t.Fatalf("missing runtime refusal: %s", out)
 		}
-		if _, err := os.Stat(cacheDir("vllm-sr--Decision-1.0-Sol-2B")); err != nil {
+		if _, err := os.Stat(cacheDir("vllm-sr--Decision-2.0-Kai-0.6B")); err != nil {
 			t.Fatalf("cache must survive: %v", err)
 		}
 	})
@@ -779,4 +782,69 @@ printf 'bash %s\n' "$*" >> "$BASH_RECORD"
 		}
 		assertNoSystemChanges(t)
 	})
+	for _, platform := range []string{"macos", "linux"} {
+		t.Run(platform+"/default model", func(t *testing.T) {
+			resetRecords()
+			runForPlatform(t, platform, 0, true, false, nil, "start")
+			if !strings.Contains(readRecord(vllmRecord), "vllm-sr serve vllm-sr/Vela-2.0-0.8B --engine --platform cpu") {
+				t.Fatalf("wrong default model: %s", readRecord(vllmRecord))
+			}
+			assertNoSystemChanges(t)
+		})
+		for _, model := range []string{"vllm-sr/Vela-2.0-0.8B"} {
+			t.Run(platform+"/"+model, func(t *testing.T) {
+				modelDir := strings.ReplaceAll(model, "/", "--")
+				for _, action := range []string{"start", "prepare-start"} {
+					resetRecords()
+					out := runForPlatform(t, platform, 0, true, false, nil, action, model)
+					if !strings.Contains(readRecord(vllmRecord), "vllm-sr serve "+model+" --engine --platform cpu") || !strings.Contains(out, cacheDir(modelDir)) {
+						t.Fatalf("CPU invocation/cache path missing: %s %s", out, readRecord(vllmRecord))
+					}
+					if !strings.Contains(out, "CPU에서는 요청마다 수초") {
+						t.Fatalf("CPU latency guidance missing: %s", out)
+					}
+					assertNoSystemChanges(t)
+				}
+				resetRecords()
+				runForPlatform(t, platform, 1, true, false, []string{"MOCK_DOCKER_MEM=3758096384"}, "start", model)
+				if strings.Contains(readRecord(vllmRecord), "vllm-sr serve "+model) {
+					t.Fatal("Vela must not start with less than 4 GiB")
+				}
+				makeCache(t, modelDir)
+				makeCache(t, "vllm-sr--Decision-2.0-Kai-0.6B")
+				resetRecords()
+				runForPlatform(t, platform, 0, true, false, nil, "delete", model)
+				if _, err := os.Stat(cacheDir(modelDir)); !os.IsNotExist(err) {
+					t.Fatalf("selected cache remains: %v", err)
+				}
+				if _, err := os.Stat(cacheDir("vllm-sr--Decision-2.0-Kai-0.6B")); err != nil {
+					t.Fatalf("Kai cache must survive: %v", err)
+				}
+				assertNoSystemChanges(t)
+			})
+		}
+	}
+
+}
+
+func TestRemovedModelScripts(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell scripts require Unix")
+	}
+	_, file, _, _ := runtime.Caller(0)
+	root := filepath.Clean(filepath.Join(filepath.Dir(file), "../.."))
+	for _, platform := range []string{"macos", "linux"} {
+		for _, model := range []string{"vllm-sr/Decision-1.0-Sol-2B", "vllm-sr/vela3-lite"} {
+			for _, action := range []string{"start", "prepare-start", "delete"} {
+				t.Run(platform+"/"+model+"/"+action, func(t *testing.T) {
+					cmd := exec.Command("/bin/sh", filepath.Join(root, "scripts", platform, "model.sh"), action, model)
+					cmd.Env = append(os.Environ(), "DECISION_GATEWAY_MODEL_OS=linux")
+					out, err := cmd.CombinedOutput()
+					if err == nil || !strings.Contains(string(out), "지원하지 않는 모델") {
+						t.Fatalf("removed model must be rejected: %v %s", err, out)
+					}
+				})
+			}
+		}
+	}
 }

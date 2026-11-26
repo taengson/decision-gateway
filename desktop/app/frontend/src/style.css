@@ -109,3 +109,21 @@ section{padding:22px 26px;border-radius:12px}
 .overview-discovery{margin:9px 0 3px}
 .collapsible-panel>summary{cursor:pointer;font-size:14px;font-weight:700;color:#334c40}
 .collapsible-panel[open]>summary{margin-bottom:10px}
+
+.decision-alert{display:flex;gap:12px;align-items:flex-start;padding:16px 18px;margin:14px 0;border:1px solid #e5ae56;border-left:5px solid #c87519;border-radius:10px;background:#fff5e3;color:#663c0c}
+.decision-alert-icon{display:grid;place-items:center;flex:none;width:25px;height:25px;border-radius:50%;background:#b86510;color:#fff;font-weight:800;font-size:15px}
+.decision-alert-body{flex:1;min-width:0}.decision-alert-body strong{font-size:14px;color:#713b08}.decision-alert-body p{margin:5px 0 10px;color:#674b2a;font-size:13px;line-height:1.55}.decision-alert-body button{background:#8d4b0d;border-color:#8d4b0d;color:#fff}.decision-alert-body button:hover{background:#713b08}
+
+.model-choice>label{max-width:480px}.model-runtime-status{display:flex;align-items:center;gap:8px;font-weight:650;color:#365747}.model-tools{margin:10px 0;color:#587365;font-size:12px}.model-tools summary{cursor:pointer;font-weight:700}.model-tools .actions{margin:10px 0}.model-tools label{max-width:220px}
+
+/* Keep the two parts of model setup together at desktop widths. */
+.model-control-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin:20px 0 6px;align-items:start}
+.model-guide .model-control-grid>.settings-block{min-width:0;padding:20px;border:1px solid #dfe9e2;border-radius:12px;background:#fafcfb}
+.model-guide .model-control-grid h3{margin:0 0 14px}
+.model-control-grid .model-choice>label{max-width:none;margin:0 0 12px}
+.model-control-grid .model-choice .actions{margin:14px 0 8px}
+.model-control-grid .discovery-settings .check-label{align-items:flex-start;line-height:1.5;margin:0 0 14px}
+.model-control-grid .discovery-settings .check-label input{margin-top:3px;flex:none}
+.model-control-grid .discovery-settings>button{margin-top:8px}
+.model-control-grid .model-progress,.model-control-grid .model-output{overflow-wrap:anywhere}
+@media(max-width:750px){.model-control-grid{grid-template-columns:minmax(0,1fr);gap:10px}.model-guide .model-control-grid>.settings-block{padding:16px}}
