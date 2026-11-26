@@ -18,9 +18,17 @@ import (
 )
 
 type ModelPrerequisites struct {
+	OS               string `json:"os"`
+	Supported        bool   `json:"supported"`
 	RuntimeInstalled bool   `json:"runtime_installed"`
-	DockerContext    string `json:"docker_context"`
-	DockerReady      bool   `json:"docker_ready"`
+	ContainerRuntime string `json:"container_runtime"`
+	RuntimeSource    string `json:"runtime_source"`
+	CommandFound     bool   `json:"command_found"`
+	Connected        bool   `json:"connected"`
+	ContainerContext string `json:"container_context,omitempty"`
+	MemoryBytes      int64  `json:"memory_bytes"`
+	MemoryKnown      bool   `json:"memory_known"`
+	Guidance         string `json:"guidance,omitempty"`
 	ModelReady       bool   `json:"model_ready"`
 	RunningModel     string `json:"running_model"`
 }
@@ -30,20 +38,44 @@ func supportedModel(model string) bool {
 }
 
 func (s *Service) ModelPrerequisites(modelName string) ModelPrerequisites {
+	return s.modelPrerequisitesFor(runtime.GOOS, os.Getenv, exec.LookPath, defaultRuntimeCommand, modelName)
+}
+
+// modelPrerequisitesFor reports prerequisites against the runtime pinned for
+// this Service instance, matching what the model script will receive.
+func (s *Service) modelPrerequisitesFor(goos string, getenv func(string) string, lookPath func(string) (string, error), command runtimeCommand, modelName string) ModelPrerequisites {
+	return modelPrerequisitesWith(goos, s.pinnedSelector(goos, getenv, lookPath), lookPath, command, modelName)
+}
+
+func modelPrerequisitesWith(goos string, selectRuntime runtimeSelector, lookPath func(string) (string, error), command runtimeCommand, modelName string) ModelPrerequisites {
 	var result ModelPrerequisites
+	result.OS = goos
+	if _, err := platformScriptsDir(goos); err != nil {
+		result.Guidance = "이 운영체제에서는 모델 관리를 사용할 수 없습니다."
+		return result
+	}
+	result.Supported = true
 	home, _ := os.UserHomeDir()
 	if info, err := os.Stat(filepath.Join(home, ".local", "bin", "vllm-sr")); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0 {
 		result.RuntimeInstalled = true
 	}
-	if _, err := exec.LookPath("vllm-sr"); err == nil {
+	if _, err := lookPath("vllm-sr"); err == nil {
 		result.RuntimeInstalled = true
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if out, err := exec.CommandContext(ctx, "docker", "context", "show").Output(); err == nil {
-		result.DockerContext = strings.TrimSpace(string(out))
+	sel, err := selectRuntime()
+	if err != nil {
+		result.Guidance = err.Error()
+	} else {
+		diag := diagnoseContainerRuntime(command, lookPath, sel)
+		result.ContainerRuntime = diag.Runtime
+		result.RuntimeSource = diag.Source
+		result.CommandFound = diag.CommandFound
+		result.Connected = diag.Connected
+		result.ContainerContext = diag.Context
+		result.MemoryBytes = diag.MemoryBytes
+		result.MemoryKnown = diag.MemoryKnown
+		result.Guidance = diag.Guidance
 	}
-	result.DockerReady = exec.CommandContext(ctx, "docker", "info", "--format", "{{.MemTotal}}").Run() == nil
 	client := http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{Proxy: nil}}
 	resp, err := client.Get("http://127.0.0.1:8899/v1/systemone/models")
 	if err == nil {
@@ -104,8 +136,36 @@ func checkModelAvailability(client *http.Client, endpoint string) ModelAvailabil
 }
 
 type ContainerMemory struct {
+	Runtime string `json:"runtime"`
 	Context string `json:"context"`
 	Bytes   int64  `json:"bytes"`
+}
+
+func (s *Service) ContainerMemory() (ContainerMemory, error) {
+	return s.containerMemoryFor(runtime.GOOS, os.Getenv, exec.LookPath, defaultRuntimeCommand)
+}
+
+// containerMemoryFor measures the runtime pinned for this Service instance.
+func (s *Service) containerMemoryFor(goos string, getenv func(string) string, lookPath func(string) (string, error), command runtimeCommand) (ContainerMemory, error) {
+	return containerMemoryWith(goos, s.pinnedSelector(goos, getenv, lookPath), lookPath, command)
+}
+
+func containerMemoryWith(goos string, selectRuntime runtimeSelector, lookPath func(string) (string, error), command runtimeCommand) (ContainerMemory, error) {
+	if _, err := platformScriptsDir(goos); err != nil {
+		return ContainerMemory{}, err
+	}
+	sel, err := selectRuntime()
+	if err != nil {
+		return ContainerMemory{}, err
+	}
+	diag := diagnoseContainerRuntime(command, lookPath, sel)
+	if !diag.Connected {
+		return ContainerMemory{}, fmt.Errorf("%s 연결을 확인할 수 없습니다", sel.Runtime)
+	}
+	if !diag.MemoryKnown {
+		return ContainerMemory{}, fmt.Errorf("%s 메모리를 확인할 수 없습니다", sel.Runtime)
+	}
+	return ContainerMemory{Runtime: sel.Runtime, Context: diag.Context, Bytes: diag.MemoryBytes}, nil
 }
 
 type ColimaInfo struct {
@@ -116,7 +176,18 @@ type ColimaInfo struct {
 	HostMemory int64  `json:"host_memory"`
 }
 
+// colimaGuard keeps every Colima entry point on macOS only.
+func colimaGuard(goos string) error {
+	if goos != "darwin" {
+		return errors.New("Colima는 macOS에서만 사용할 수 있습니다")
+	}
+	return nil
+}
+
 func (s *Service) ColimaInfo() (ColimaInfo, error) {
+	if err := colimaGuard(runtime.GOOS); err != nil {
+		return ColimaInfo{}, err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	output, err := exec.CommandContext(ctx, "colima", "list", "--json").Output()
@@ -155,24 +226,6 @@ func (s *Service) ConfigureColima(cpus int, memory int) error {
 		return errors.New("Mac 전체 메모리보다 작은 값을 입력하세요")
 	}
 	return s.modelActionWithArgs("configure-colima", strconv.Itoa(cpus), strconv.Itoa(memory))
-}
-
-func (s *Service) ContainerMemory() (ContainerMemory, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	contextBytes, err := exec.CommandContext(ctx, "docker", "context", "show").Output()
-	if err != nil {
-		return ContainerMemory{}, errors.New("Docker 연결을 확인할 수 없습니다")
-	}
-	info, err := exec.CommandContext(ctx, "docker", "info", "--format", "{{.MemTotal}}").Output()
-	if err != nil {
-		return ContainerMemory{}, errors.New("Docker 메모리를 확인할 수 없습니다")
-	}
-	bytes, err := strconv.ParseInt(strings.TrimSpace(string(info)), 10, 64)
-	if err != nil || bytes <= 0 {
-		return ContainerMemory{}, errors.New("Docker 메모리 응답이 올바르지 않습니다")
-	}
-	return ContainerMemory{Context: strings.TrimSpace(string(contextBytes)), Bytes: bytes}, nil
 }
 
 type ModelStatus struct {
@@ -222,11 +275,17 @@ func (s *Service) ModelActionForModel(action, model string) error {
 }
 
 func (s *Service) modelActionWithArgs(action string, args ...string) error {
-	if runtime.GOOS != "darwin" {
-		return errors.New("모델 스크립트는 현재 macOS에서만 지원됩니다")
+	goos := runtime.GOOS
+	if err := supportedModelAction(goos, action); err != nil {
+		return err
 	}
-	if action != "install" && action != "start" && action != "prepare-start" && action != "status" && action != "stop" && action != "delete" && action != "configure-colima" && action != "start-colima" {
-		return errors.New("지원하지 않는 작업입니다")
+	scriptsSubdir, err := platformScriptsDir(goos)
+	if err != nil {
+		return err
+	}
+	env, err := s.modelActionEnvFor(goos, os.Getenv, exec.LookPath)
+	if err != nil {
+		return err
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -235,7 +294,7 @@ func (s *Service) modelActionWithArgs(action string, args ...string) error {
 	dir := filepath.Dir(exe)
 	var script string
 	for {
-		candidate := filepath.Join(dir, "scripts", "macos", "model.sh")
+		candidate := filepath.Join(dir, "scripts", scriptsSubdir, "model.sh")
 		if info, e := os.Stat(candidate); e == nil && !info.IsDir() {
 			script = candidate
 			break
@@ -278,7 +337,7 @@ func (s *Service) modelActionWithArgs(action string, args ...string) error {
 		}
 		cmd := exec.Command("/bin/sh", append([]string{script, action}, args...)...)
 		home, _ := os.UserHomeDir()
-		cmd.Env = append(os.Environ(), "PATH="+filepath.Join(home, ".local", "bin")+":"+os.Getenv("PATH"))
+		cmd.Env = envWithContainerRuntime(append(os.Environ(), "PATH="+filepath.Join(home, ".local", "bin")+":"+os.Getenv("PATH")), env)
 		output := &limitedModelOutput{service: s, generation: generation}
 		cmd.Stdout, cmd.Stderr = output, output
 		err := cmd.Run()

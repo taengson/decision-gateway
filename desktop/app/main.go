@@ -38,6 +38,12 @@ type Service struct {
 	modelActivityAt     time.Time
 	modelCacheChangedAt time.Time
 	modelCacheBytes     int64
+	// runtimeMu guards the container runtime pinned for this app session.
+	// The selection lives only as long as the Service instance: there is no
+	// global state and nothing is persisted across restarts.
+	runtimeMu     sync.Mutex
+	runtimeSel    runtimeSelection
+	runtimePinned bool
 }
 
 func (s *Service) NewConfig() desktop.Config { return desktop.NewConfig() }
