@@ -9,8 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-
-	"decision-gateway/internal/keychain"
 )
 
 var ErrInvalid = errors.New("invalid configuration")
@@ -28,14 +26,15 @@ type Decision struct {
 	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
 }
 type Mapping struct {
-	Prefix     string `json:"prefix"`
-	TargetURL  string `json:"target_url"`
-	Criteria   string `json:"criteria,omitempty"`
-	WebRoot    bool   `json:"web_root,omitempty"`
-	Active     *bool  `json:"active,omitempty"`
-	Type       string `json:"type,omitempty"`
-	APIKeyFile string `json:"api_key_file,omitempty"`
-	APIKeyRef  string `json:"api_key_ref,omitempty"`
+	Prefix         string `json:"prefix"`
+	TargetURL      string `json:"target_url"`
+	Criteria       string `json:"criteria,omitempty"`
+	WebRoot        bool   `json:"web_root,omitempty"`
+	Active         *bool  `json:"active,omitempty"`
+	Type           string `json:"type,omitempty"`
+	APIKeyFile     string `json:"api_key_file,omitempty"`
+	APIKeyRef      string `json:"api_key_ref,omitempty"`
+	APIKeyVaultRef string `json:"api_key_vault_ref,omitempty"`
 }
 type Private struct {
 	PublicOrigin string   `json:"public_origin"`
@@ -154,7 +153,9 @@ func encode(c Config) ([]byte, error) {
 }
 
 // fingerprints never leave the management layer.
-func fingerprints(c Config) (map[string]string, error) {
+func fingerprints(c Config) (map[string]string, error) { return fingerprintsWithReader(c, nil) }
+
+func fingerprintsWithReader(c Config, read func(string) (string, error)) (map[string]string, error) {
 	paths := []string{}
 	for _, m := range c.Mappings {
 		if m.APIKeyFile != "" {
@@ -167,12 +168,18 @@ func fingerprints(c Config) (map[string]string, error) {
 	out := map[string]string{}
 	for _, m := range c.Mappings {
 		if m.APIKeyRef != "" {
-			key, err := keychain.Read(m.APIKeyRef)
+			return nil, errors.New("기존 Keychain 참조가 있습니다. API 키를 새로 입력하세요")
+		}
+		if m.APIKeyVaultRef != "" {
+			if read == nil {
+				return nil, errors.New("보관함을 잠금 해제하세요")
+			}
+			key, err := read(m.APIKeyVaultRef)
 			if err != nil {
-				return nil, errors.New("referenced Keychain item unavailable")
+				return nil, err
 			}
 			h := sha256.Sum256([]byte(key))
-			out["keychain:"+m.APIKeyRef] = hex.EncodeToString(h[:])
+			out["vault:"+m.APIKeyVaultRef] = hex.EncodeToString(h[:])
 		}
 	}
 	for _, p := range paths {

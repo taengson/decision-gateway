@@ -23,17 +23,18 @@ import (
 )
 
 type Mapping struct {
-	Prefix     string   `json:"prefix"`
-	TargetURL  string   `json:"target_url"`
-	Criteria   string   `json:"criteria,omitempty"`
-	WebRoot    bool     `json:"web_root,omitempty"`
-	Active     *bool    `json:"active,omitempty"`
-	Type       string   `json:"type,omitempty"`
-	APIKeyFile string   `json:"api_key_file,omitempty"`
-	APIKeyRef  string   `json:"api_key_ref,omitempty"`
-	APIKey     string   `json:"-"`
-	ID         string   `json:"-"`
-	Target     *url.URL `json:"-"`
+	Prefix         string   `json:"prefix"`
+	TargetURL      string   `json:"target_url"`
+	Criteria       string   `json:"criteria,omitempty"`
+	WebRoot        bool     `json:"web_root,omitempty"`
+	Active         *bool    `json:"active,omitempty"`
+	Type           string   `json:"type,omitempty"`
+	APIKeyFile     string   `json:"api_key_file,omitempty"`
+	APIKeyRef      string   `json:"api_key_ref,omitempty"`
+	APIKeyVaultRef string   `json:"api_key_vault_ref,omitempty"`
+	APIKey         string   `json:"-"`
+	ID             string   `json:"-"`
+	Target         *url.URL `json:"-"`
 }
 
 type Config struct {
@@ -68,7 +69,10 @@ type Private struct {
 }
 
 // Load validates the complete configuration before returning a snapshot.
-func Load(path string) (*Config, error) {
+func Load(path string) (*Config, error) { return LoadWithSecrets(path, nil) }
+
+// LoadWithSecrets resolves vault references supplied privately by the desktop parent.
+func LoadWithSecrets(path string, secrets map[string]string) (*Config, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -167,8 +171,24 @@ func Load(path string) (*Config, error) {
 		if ip == nil || ip.IsUnspecified() || ip.IsMulticast() || (!ip.IsLoopback() && !ip.IsPrivate() && (c.Private == nil || u.Scheme != "https" || u.Port() == "")) {
 			return nil, errors.New("invalid or unauthorized target")
 		}
-		if m.APIKeyFile != "" && m.APIKeyRef != "" {
+		sources := 0
+		for _, source := range []string{m.APIKeyFile, m.APIKeyRef, m.APIKeyVaultRef} {
+			if source != "" {
+				sources++
+			}
+		}
+		if sources > 1 {
 			return nil, errors.New("multiple API key sources")
+		}
+		if m.APIKeyVaultRef != "" {
+			ref := m.APIKeyVaultRef
+			_, refErr := hex.DecodeString(ref)
+			key, ok := secrets[ref]
+			normalized, keyErr := apikey.Normalize(key)
+			if len(ref) != 32 || refErr != nil || !ok || keyErr != nil || normalized != key || m.Type != "api" || (u.Scheme != "https" && !ip.IsPrivate()) {
+				return nil, errors.New("invalid vault API key")
+			}
+			m.APIKey = key
 		}
 		if m.APIKeyRef != "" {
 			if m.Type != "api" || (u.Scheme != "https" && !ip.IsPrivate()) || len(m.APIKeyRef) != 32 {

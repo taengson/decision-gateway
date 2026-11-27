@@ -36,15 +36,15 @@ macOS와 Ubuntu 26.04용 로컬 관리 앱을 개발 중입니다. 아직 실제
 ./scripts/macos/run.sh --cli /path/to/config.json
 ```
 
-Linux에서는 위 경로의 `macos`를 `linux`로 바꿉니다. CLI 설정을 생략하면 `examples/config.loopback.json`을 사용합니다. 기본 예시의 `/web`은 `127.0.0.1:8081`로 중계하므로 대상 서버가 실행 중이어야 합니다. 독립 CLI는 CGO 없이 빌드되므로 macOS Keychain 참조는 데스크톱 앱에서 실행할 때 사용할 수 있습니다.
+Linux에서는 위 경로의 `macos`를 `linux`로 바꿉니다. CLI 설정을 생략하면 `examples/config.loopback.json`을 사용합니다. 기본 예시의 `/web`은 `127.0.0.1:8081`로 중계하므로 대상 서버가 실행 중이어야 합니다. 독립 CLI는 CGO 없이 빌드되므로 기존 macOS Keychain 참조를 읽지 못합니다. GUI에서도 기존 참조는 자동으로 읽지 않으며 새 보관함에 API 키를 다시 입력해야 합니다.
 
 Windows 데스크톱 앱은 아직 지원하지 않습니다. Windows CLI는 PowerShell에서 `./scripts/windows/build.ps1 -Cli`로 빌드하고 `./scripts/windows/run.ps1 -Cli -Check` 또는 `./scripts/windows/run.ps1 -Cli`로 실행합니다. CLI 빌드에는 Go 1.22 이상이 필요합니다.
 
-사설 IP의 HTTP 및 HTTPS 업스트림을 등록할 수 있습니다. HTTP 연결에서는 API 키가 암호화되지 않고 전송됩니다. 외부 클라이언트의 접근은 비공개 HTTPS 설정과 인증서, 허용 CIDR을 준비해야 합니다. macOS 데스크톱 앱에서는 API 키를 Keychain에 저장할 수 있고, 기존 API 키 파일도 사용할 수 있습니다.
+사설 IP의 HTTP 및 HTTPS 업스트림을 등록할 수 있습니다. HTTP 연결에서는 API 키가 암호화되지 않고 전송됩니다. 외부 클라이언트의 접근은 비공개 HTTPS 설정과 인증서, 허용 CIDR을 준비해야 합니다. 데스크톱 앱은 비밀번호로 잠금 해제하는 암호화 보관함에 API 키를 저장합니다. Keychain을 자동으로 읽지 않으며 기존 Keychain 참조는 API 키를 새로 입력해 교체해야 합니다. 기존 API 키 파일 참조는 호환용으로 남아 있습니다.
 
 ## 운영 및 설정 복구
 
-운영자는 기동 전에 수신 주소와 공개 HTTPS 주소, 허용 클라이언트 CIDR, 대상 IP·포트, 서버 인증서의 신뢰 경로 및 방화벽 규칙을 확정합니다. `listen`은 수신 주소, `private.public_origin`은 클라이언트가 사용하는 HTTPS 주소이며 인증서가 그 호스트와 일치해야 합니다. `client_cidrs`는 접근 허용 범위입니다. 각 매핑의 `prefix`는 공개 경로이고 `target_url`은 대상, `type`은 서비스 유형입니다. `api_key_file`은 키 파일 경로이며 `api_key_ref`는 macOS Keychain 항목 참조입니다. 두 항목을 동시에 사용할 수 없습니다. `criteria`는 간이 모델 판단과 선택적으로 활성화한 최초 웹 접속 서비스 찾기에 사용하는 설명입니다. 예시 주소와 파일 경로는 실환경 값이 아닙니다.
+운영자는 기동 전에 수신 주소와 공개 HTTPS 주소, 허용 클라이언트 CIDR, 대상 IP·포트, 서버 인증서의 신뢰 경로 및 방화벽 규칙을 확정합니다. `listen`은 수신 주소, `private.public_origin`은 클라이언트가 사용하는 HTTPS 주소이며 인증서가 그 호스트와 일치해야 합니다. `client_cidrs`는 접근 허용 범위입니다. 각 매핑의 `prefix`는 공개 경로이고 `target_url`은 대상, `type`은 서비스 유형입니다. `api_key_file`은 키 파일 경로이며 `api_key_ref`는 독립 CLI의 기존 macOS Keychain 항목 참조이며, 데스크톱 앱은 `api_key_vault_ref`로 암호화 보관함을 참조합니다. 키 출처는 하나만 지정할 수 있습니다. `criteria`는 간이 모델 판단과 선택적으로 활성화한 최초 웹 접속 서비스 찾기에 사용하는 설명입니다. 예시 주소와 파일 경로는 실환경 값이 아닙니다.
 
 전용 비관리자 서비스 계정과 비특권 포트를 사용하고, 설정과 백업 및 TLS 개인키·API 키 파일은 서비스 계정과 관리자에게 필요한 최소한의 접근만 허용합니다. 계정 생성이나 서비스 등록은 운영자의 승인 후 별도로 수행합니다. API 키는 명령줄, 예시, 로그에 넣지 않습니다.
 
@@ -57,7 +57,7 @@ Windows 데스크톱 앱은 아직 지원하지 않습니다. Windows CLI는 Pow
 
 1. Gateway가 요청 경로를 등록된 공개 경로와 대조해 서비스 매핑을 선택합니다.
 2. 선택한 매핑이 활성 상태인지 확인하고, 공개 접두사를 제거한 나머지 경로를 대상 서버로 전달합니다.
-3. API 키가 등록된 경우 파일이나 macOS Keychain에서 키를 읽어 업스트림 인증 헤더에 적용하고 응답을 중계합니다.
+3. API 키가 등록된 경우 파일·기존 CLI Keychain 또는 GUI 보관함의 전용 파이프에서 키를 받아 업스트림 인증 헤더에 적용하고 응답을 중계합니다.
 
 웹 요청은 공개 경로가 유지되는 동안 같은 서비스로 전달됩니다. Gateway 자체의 사용자 인증은 아직 구현되지 않았습니다.
 
@@ -86,9 +86,24 @@ macOS와 Linux의 모델 관리 화면에서 Vela-2.0-0.8B와 Kai-0.6B의 런타
 `docs/design/`에는 설계서와 구현 계획을, `docs/works/`에는 작업 진행 및 검증 기록을 보관합니다. 기존 기록은 작성 당시의 상태를 나타냅니다.
 
 - [Markdown 설계서](docs/design/decision_gateway_design.md)
-- [Word 설계서](docs/design/decision_gateway_design.docx)
+- [Word 초기 설계본](docs/design/decision_gateway_design.docx) · 현재 보관함 정책은 아래 기준 문서를 참조
 - [MVP 구현 계획](docs/design/decision_gateway_implementation_plan.md)
 - [GUI·모니터링·민감 정보 관리 계획](docs/design/gui-monitoring-security-plan.md)
+- [API 키 보관함 동작·구현·검증 현황](docs/design/api-key-vault.md)
 - [최초 접속 의사결정 및 주소 확인 계획](docs/design/initial-connection-decision-plan.md)
 - [데스크톱 앱 진행 기록](docs/works/desktop-management-progress.md)
 - [미구현 및 확인이 남은 작업](docs/works/remaining-work-2026-11-25.md)
+
+## API 키 보관함
+
+처음 API 키를 넣을 때는 **서비스 설정의 해당 API 서비스에서 바로 입력**합니다. 보관함이 잠겨 있거나 아직 없으면 같은 영역에서 잠금 해제·생성 후 키를 등록합니다. 키는 암호화 보관함에 저장하고, **서비스 설정 저장**으로 연결을 확정합니다. 등록된 서비스에는 상태와 보관함 관리 바로가기만 표시합니다.
+
+**API 키 보관함** 탭에는 잠금·비밀번호 변경과 서비스별 키 등록·변경·확인·연결 해제를 모았습니다. 이 탭의 키 등록은 보관함과 서비스 연결을 함께 저장합니다. 실행 중 Gateway에 반영할 때는 별도의 설정 적용 확인을 거칩니다.
+
+보관함 비밀번호는 최소 8자입니다. 앱 재실행 시 잠금 해제해야 하며, 수동 잠금 또는 앱 종료까지 세션을 유지합니다. 저장된 키는 눈 아이콘을 누르고 **매번 비밀번호로 재인증**하면 30초 동안 표시합니다. 화면 이탈·잠금·취소 시 숨기고 복사 버튼이나 자동 클립보드 기록은 제공하지 않습니다.
+
+오입력 후 대기 시간은 1·1·5·10·20·40·80·160·300·900초이고, 10회 이후에는 실패마다 900초입니다. 실패 상태는 재실행 후에도 유지하고 성공 시 초기화합니다. 10회 실패 후 수동 초기화를 안내하지만 자동 삭제하지 않습니다. 비밀번호 분실 시 ‘보관함 삭제’ 문구와 삭제 확인을 거쳐 초기화한 뒤 새 비밀번호와 API 키를 입력합니다. 서비스 주소·경로는 유지합니다.
+
+API 키 값은 Go 표준 라이브러리의 AES-256-GCM과 PBKDF2-HMAC-SHA256 60만 회를 사용해 저장합니다. 비밀번호와 원문 복호화 키는 저장하지 않으며, Gateway에는 필요한 키만 상속 파이프로 전달합니다. 일반 서비스 설정은 평문이며, HTTP 통신은 이 저장 암호화로 보호되지 않습니다. 앱의 대기 시간은 파일을 복사한 공격자의 오프라인 추측을 차단하지 못합니다.
+
+정확한 저장 구조, 초기화·연결 해제의 차이, 라이선스 범위 및 구현·검증·남은 인수는 [API 키 보관함 기준 문서](docs/design/api-key-vault.md)를 참고하세요. 최종 서비스 내부 최초 입력 화면은 빌드 완료 상태이며 미저장 편집을 보존하려고 앱 재시작과 실제 조작 확인을 보류했습니다.

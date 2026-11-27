@@ -1,10 +1,7 @@
 package main
 
 import (
-	"crypto/rand"
 	"embed"
-	"encoding/hex"
-	"errors"
 	"io/fs"
 	"log"
 	"os"
@@ -14,8 +11,6 @@ import (
 	"time"
 
 	"decision-gateway/desktop"
-	"decision-gateway/internal/apikey"
-	"decision-gateway/internal/keychain"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -46,21 +41,23 @@ type Service struct {
 	runtimePinned bool
 }
 
-func (s *Service) NewConfig() desktop.Config { return desktop.NewConfig() }
-func (s *Service) StoreAPIKey(value string) (string, error) {
-	value, err := apikey.Normalize(value)
-	if err != nil {
-		return "", err
-	}
-	var id [16]byte
-	if _, err := rand.Read(id[:]); err != nil {
-		return "", errors.New("API 키 참조를 생성하지 못했습니다")
-	}
-	ref := hex.EncodeToString(id[:])
-	if err := keychain.Store(ref, value); err != nil {
-		return "", err
-	}
-	return ref, nil
+func (s *Service) NewConfig() desktop.Config                { return desktop.NewConfig() }
+func (s *Service) StoreAPIKey(value string) (string, error) { return s.manager.StoreVaultKey(value) }
+func (s *Service) SaveVaultAPIKey(c desktop.Config, index int, value string) (desktop.Config, error) {
+	return s.manager.SaveVaultAPIKey(c, index, value)
+}
+func (s *Service) RevealAPIKey(ref, password string) (string, error) {
+	return s.manager.RevealVaultKey(ref, password)
+}
+func (s *Service) VaultState() (desktop.VaultState, error) { return s.manager.VaultState() }
+func (s *Service) CreateVault(password string) error       { return s.manager.CreateVault(password) }
+func (s *Service) UnlockVault(password string) error       { return s.manager.UnlockVault(password) }
+func (s *Service) LockVault()                              { s.manager.LockVault() }
+func (s *Service) ChangeVaultPassword(current, password string) error {
+	return s.manager.ChangeVaultPassword(current, password)
+}
+func (s *Service) ResetVault(confirmation string) (desktop.Config, error) {
+	return s.manager.ResetVault(confirmation)
 }
 func (s *Service) Saved() (desktop.Config, error) { return s.manager.Saved() }
 func (s *Service) Status() desktop.Status         { return s.manager.Status() }

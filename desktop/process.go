@@ -12,6 +12,16 @@ import (
 )
 
 func (m *Manager) start(v *version) error {
+	c, err := m.readVersion(v)
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(m.cli, "-config", filepath.Join(m.dir, v.File), "-events-json", "-parent-stdin")
+	cleanup, err := m.secretPipe(cmd, c)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
 	m.mu.Lock()
 	if m.process != nil {
 		m.mu.Unlock()
@@ -24,7 +34,7 @@ func (m *Manager) start(v *version) error {
 	m.startedAt = time.Time{}
 	m.process = p
 	m.mu.Unlock()
-	p.cmd = exec.Command(m.cli, "-config", filepath.Join(m.dir, v.File), "-events-json", "-parent-stdin")
+	p.cmd = cmd
 	p.cmd.Stderr = io.Discard
 	var e error
 	p.stdin, e = p.cmd.StdinPipe()

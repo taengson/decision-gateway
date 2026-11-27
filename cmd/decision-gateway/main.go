@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -25,6 +26,7 @@ func main() {
 	check := flag.Bool("check", false, "validate configuration without listening")
 	eventMode := flag.Bool("events-json", false, "emit management events as JSON lines")
 	parentStdin := flag.Bool("parent-stdin", false, "stop when parent stdin closes")
+	secretsFD := flag.Int("secrets-fd", 0, "private desktop secret pipe (fd 3)")
 	flag.Parse()
 	var reporter *events.Reporter
 	if *eventMode {
@@ -42,7 +44,27 @@ func main() {
 		fmt.Fprintln(os.Stderr, "-config is required")
 		os.Exit(2)
 	}
-	c, err := config.Load(*path)
+	var secrets map[string]string
+	if *secretsFD != 0 {
+		if *secretsFD != 3 {
+			fmt.Fprintln(os.Stderr, "invalid secret pipe")
+			os.Exit(1)
+		}
+		f := os.NewFile(3, "desktop-secrets")
+		if f == nil {
+			os.Exit(1)
+		}
+		d := json.NewDecoder(io.LimitReader(f, 1024*1024+1))
+		err := d.Decode(&secrets)
+		if err != nil || d.Decode(new(any)) != io.EOF {
+			f.Close()
+			fmt.Fprintln(os.Stderr, "invalid secret pipe")
+			os.Exit(1)
+		}
+		f.Close()
+	}
+	c, err := config.LoadWithSecrets(*path, secrets)
+	clear(secrets)
 	if err != nil {
 		if reporter != nil {
 			code := "invalid_configuration"
@@ -51,7 +73,7 @@ func main() {
 				code = "invalid_listen"
 			case "invalid or unauthorized target", "invalid target URL", "invalid target host", "invalid target port", "invalid target base path":
 				code = "invalid_target"
-			case "invalid Keychain API key", "invalid Keychain API key reference", "invalid API key file", "multiple API key sources", "API key requires an HTTPS API mapping":
+			case "invalid vault API key", "invalid Keychain API key", "invalid Keychain API key reference", "invalid API key file", "multiple API key sources", "API key requires an HTTPS API mapping":
 				code = "invalid_api_key"
 			case "overlapping prefixes":
 				code = "overlapping_prefixes"

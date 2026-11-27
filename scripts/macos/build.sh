@@ -69,6 +69,15 @@ fi
 (cd "$root" && GOTOOLCHAIN=local go build -o "$bin/decision-gateway" ./cmd/decision-gateway)
 (cd "$root/desktop/app/frontend" && npm ci && npm run build)
 (cd "$root/desktop/app" && GOTOOLCHAIN=local go build -tags production -o "$bin/decision-gateway-desktop" .)
+if [ "$os" = darwin ]; then
+    notices="$tmp/Decision Gateway.app/Contents/Resources/licenses"
+    mkdir -p "$notices"
+    go_root=$(GOTOOLCHAIN=local go env GOROOT)
+    go_license="$go_root/LICENSE"
+    [ -f "$go_license" ] || go_license="$go_root/../LICENSE"
+    [ -f "$go_license" ] || fail "Go license notice was not found"
+    cp "$go_license" "$notices/Go-LICENSE.txt"
+fi
 if [ -e "$out" ]; then
     backup=$(mktemp -d "$root/dist/desktop/.previous-$os-$arch.XXXXXXXX")
     rmdir "$backup"

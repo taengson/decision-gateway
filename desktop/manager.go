@@ -120,6 +120,8 @@ type Manager struct {
 	process    *child
 	generation uint64
 	status     Status
+	vaultNow   func() time.Time
+	vault      *vaultSession
 	closed     bool
 	// mu-guarded mirrors of manifest/child fields read by ViewState without the
 	// op lock, so polling is never blocked by a long-running manager operation.
@@ -407,6 +409,15 @@ func (m *Manager) check(v *version) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, m.cli, "-config", filepath.Join(m.dir, v.File), "-check", "-events-json")
+	c, err := m.readVersion(v)
+	if err != nil {
+		return err
+	}
+	cleanup, err := m.secretPipe(cmd, c)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
 	output := &limitedOutput{}
 	cmd.Stdout = output
 	cmd.Stderr = io.Discard
@@ -422,7 +433,7 @@ func (m *Manager) check(v *version) error {
 		case "invalid_target":
 			return errors.New("대상 URL의 IP 주소, 포트 및 프로토콜을 확인하세요")
 		case "invalid_api_key":
-			return errors.New("API 키 설정 또는 Keychain 접근 권한을 확인하세요")
+			return errors.New("API 키 설정과 보관함 잠금 해제를 확인하세요")
 		case "overlapping_prefixes":
 			return errors.New("공개 경로가 다른 매핑과 겹칩니다")
 		case "mapping_required":
@@ -498,6 +509,11 @@ func Export(c Config, path string, overwrite bool) error {
 func (m *Manager) Save(c Config) error {
 	m.op.Lock()
 	defer m.op.Unlock()
+	return m.save(c)
+}
+
+// save requires the operation lock; vault key registration shares this transaction.
+func (m *Manager) save(c Config) error {
 	if m.closed {
 		return errors.New("manager closed")
 	}
@@ -554,7 +570,7 @@ func (m *Manager) prepare(c Config) (*version, error) {
 		os.Remove(filepath.Join(m.dir, v.File))
 		return nil, e
 	}
-	v.Fingerprints, e = fingerprints(c)
+	v.Fingerprints, e = fingerprintsWithReader(c, m.readVaultKey)
 	if e != nil {
 		os.Remove(filepath.Join(m.dir, v.File))
 		return nil, e
@@ -566,7 +582,7 @@ func (m *Manager) unchanged(v *version) bool {
 	if e != nil {
 		return false
 	}
-	fp, e := fingerprints(c)
+	fp, e := fingerprintsWithReader(c, m.readVaultKey)
 	return e == nil && reflect.DeepEqual(fp, v.Fingerprints) && m.check(v) == nil
 }
 
@@ -725,6 +741,10 @@ func (m *Manager) Shutdown(confirmed bool) error {
 		return errors.New("interruption confirmation required")
 	}
 	m.stop()
+	if m.vault != nil {
+		m.vault.erase()
+		m.vault = nil
+	}
 	m.closed = true
 	syscall.Flock(int(m.lock.Fd()), syscall.LOCK_UN)
 	return m.lock.Close()

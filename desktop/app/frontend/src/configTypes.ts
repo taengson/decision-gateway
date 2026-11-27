@@ -1,0 +1,2 @@
+export type Mapping = {prefix:string; target_url:string; criteria?:string; type?:string; active?:boolean; api_key_file?:string; api_key_ref?:string; api_key_vault_ref?:string; web_root?:boolean};
+export type Config = {listen?:string; decision?:{enabled:boolean; model:string; timeout_seconds?:number}; mappings:Mapping[]; private?:{public_origin:string; cert_file:string; key_file:string; client_cidrs:string[]}};
