@@ -63,8 +63,8 @@ func TestPrivateConfig(t *testing.T) {
 		{"remote plaintext", func(c map[string]any) {
 			c["mappings"].([]any)[0].(map[string]any)["target_url"] = "http://198.51.100.1:443"
 		}},
-		{"DNS target", func(c map[string]any) {
-			c["mappings"].([]any)[0].(map[string]any)["target_url"] = "https://example.com:443"
+		{"HTTP DNS target", func(c map[string]any) {
+			c["mappings"].([]any)[0].(map[string]any)["target_url"] = "http://example.com:443"
 		}},
 		{"missing CIDR", func(c map[string]any) { c["private"].(map[string]any)["client_cidrs"] = []string{} }},
 		{"wrong certificate name", func(c map[string]any) { c["private"].(map[string]any)["public_origin"] = "https://example.com:8443" }},

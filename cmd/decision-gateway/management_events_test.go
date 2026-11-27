@@ -39,6 +39,24 @@ func TestManagementEventsAndParentEOF(t *testing.T) {
 	if err := json.Unmarshal(out, &e); err != nil || e.Type != "check" || e.Code != "valid" {
 		t.Fatalf("invalid check event: %s %v", out, err)
 	}
+	vaultConfig := filepath.Join(dir, "vault-check.json")
+	if err := os.WriteFile(vaultConfig, []byte(`{"mappings":[{"prefix":"/api","type":"api","target_url":"https://api.example.com","api_key_vault_ref":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	structure := exec.Command(bin, "-config", vaultConfig, "-check", "-check-structure", "-events-json")
+	structureOut, structureErr := structure.Output()
+	if structureErr != nil || json.Unmarshal(structureOut, &e) != nil || e.Code != "valid" {
+		t.Fatalf("structure check required secret: %s %v", structureOut, structureErr)
+	}
+	unresolved := exec.Command(bin, "-config", vaultConfig, "-check", "-events-json")
+	unresolvedOut, unresolvedErr := unresolved.Output()
+	if unresolvedErr == nil || json.Unmarshal(unresolvedOut, &e) != nil || e.Code != "invalid_api_key" {
+		t.Fatal("normal check accepted missing key")
+	}
+	unsafeStructure := exec.Command(bin, "-config", vaultConfig, "-check-structure")
+	if unsafeStructure.Run() == nil {
+		t.Fatal("structure-only configuration was allowed to start")
+	}
 	invalidConfig := filepath.Join(dir, "invalid.json")
 	if err := os.WriteFile(invalidConfig, []byte(`{"mappings":[{"prefix":"/x","target_url":"http://example.com"}]}`), 0600); err != nil {
 		t.Fatal(err)

@@ -5,14 +5,17 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"decision-gateway/internal/events"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -33,20 +36,22 @@ const (
 )
 
 type Event struct {
-	Version       int       `json:"version"`
-	RunID         string    `json:"run_id"`
-	Type          string    `json:"type"`
-	Time          time.Time `json:"time"`
-	RequestID     string    `json:"request_id"`
-	ServerID      string    `json:"server_id"`
-	Status        int       `json:"status"`
-	Duration      int64     `json:"duration_ns"`
-	Code          string    `json:"code"`
-	Total         uint64    `json:"total"`
-	Errors4       uint64    `json:"errors_4xx"`
-	Errors5       uint64    `json:"errors_5xx"`
-	DurationTotal int64     `json:"duration_total_ns"`
-	Dropped       uint64    `json:"dropped"`
+	events.Telemetry
+	Version int       `json:"version"`
+	RunID   string    `json:"run_id"`
+	Type    string    `json:"type"`
+	Time    time.Time `json:"time"
+ "decision-gateway/internal/events"`
+	RequestID     string `json:"request_id"`
+	ServerID      string `json:"server_id"`
+	Status        int    `json:"status"`
+	Duration      int64  `json:"duration_ns"`
+	Code          string `json:"code"`
+	Total         uint64 `json:"total"`
+	Errors4       uint64 `json:"errors_4xx"`
+	Errors5       uint64 `json:"errors_5xx"`
+	DurationTotal int64  `json:"duration_total_ns"`
+	Dropped       uint64 `json:"dropped"`
 }
 type Status struct {
 	State                            State
@@ -101,14 +106,17 @@ type manifest struct {
 	PrevReady *version `json:"prev_ready,omitempty"`
 }
 type child struct {
-	cmd        *exec.Cmd
-	stdin      io.WriteCloser
-	done       chan struct{}
-	ready      chan struct{}
-	runID      string
-	generation uint64
-	version    *version
-	startCode  string
+	cmd          *exec.Cmd
+	stdin        io.WriteCloser
+	done         chan struct{}
+	ready        chan struct{}
+	runID        string
+	generation   uint64
+	version      *version
+	startCode    string
+	services     map[string]monitorService
+	sequence     uint64
+	eventVersion int
 }
 type Manager struct {
 	op         sync.Mutex
@@ -123,6 +131,7 @@ type Manager struct {
 	vaultNow   func() time.Time
 	vault      *vaultSession
 	closed     bool
+	monitor    *requestMonitor
 	// mu-guarded mirrors of manifest/child fields read by ViewState without the
 	// op lock, so polling is never blocked by a long-running manager operation.
 	startedAt   time.Time
@@ -172,6 +181,7 @@ func OpenAt(cli, dir string) (*Manager, error) {
 		m.Close()
 		return nil, errors.New("saved state unavailable")
 	}
+	m.monitor = newRequestMonitor()
 	m.mu.Lock()
 	m.syncMirrorsLocked()
 	m.mu.Unlock()
@@ -281,6 +291,17 @@ func (m *Manager) startReady(v *version) error {
 	if err := m.start(v); err != nil {
 		return err
 	}
+	// Complete only deferred vault entries. Never repin certificate/key-file
+	// baselines after starting: that could hide a concurrent file replacement.
+	for name, value := range v.Fingerprints {
+		if !strings.HasPrefix(name, "vault:") || value != deferredVaultFingerprint {
+			continue
+		}
+		if key, err := m.readVaultKey(strings.TrimPrefix(name, "vault:")); err == nil {
+			sum := sha256.Sum256([]byte(key))
+			v.Fingerprints[name] = hex.EncodeToString(sum[:])
+		}
+	}
 	m.markReady(v)
 	return nil
 }
@@ -306,8 +327,8 @@ func (m *Manager) Restart(confirmed bool) error {
 		return errors.New("interruption confirmation required")
 	}
 	v := p.version
-	if !m.unchanged(v) {
-		return errors.New("configuration or referenced file changed")
+	if err := m.verifyVersion(v); err != nil {
+		return err
 	}
 	before := m.manifest
 	m.stop()
@@ -394,7 +415,8 @@ func (m *Manager) readVersion(v *version) (Config, error) {
 	}
 	return Import(filepath.Join(m.dir, v.File), "")
 }
-func (m *Manager) check(v *version) error {
+func (m *Manager) check(v *version) error { return m.checkMode(v, true) }
+func (m *Manager) checkMode(v *version, resolve bool) error {
 	m.mu.Lock()
 	previous := m.state
 	m.state = Checking
@@ -413,11 +435,23 @@ func (m *Manager) check(v *version) error {
 	if err != nil {
 		return err
 	}
-	cleanup, err := m.secretPipe(cmd, c)
-	if err != nil {
-		return err
+	for _, mapping := range c.Mappings {
+		if mapping.APIKeyRef != "" {
+			return errors.New("기존 Keychain 참조가 있습니다. 서비스 설정에서 API 키를 새로 입력하세요")
+		}
 	}
-	defer cleanup()
+	if issues := MappingIssues(c); len(issues) > 0 {
+		return fmt.Errorf("서비스 %d (%s): %s", issues[0].Index+1, issues[0].Prefix, issues[0].Message)
+	}
+	if resolve {
+		cleanup, err := m.secretPipe(cmd, c)
+		if err != nil {
+			return err
+		}
+		defer cleanup()
+	} else {
+		cmd.Args = append(cmd.Args, "-check-structure")
+	}
 	output := &limitedOutput{}
 	cmd.Stdout = output
 	cmd.Stderr = io.Discard
@@ -472,7 +506,7 @@ func (m *Manager) Check(c Config) error {
 		return e
 	}
 	defer os.Remove(filepath.Join(m.dir, v.File))
-	return m.check(v)
+	return m.checkMode(v, false)
 }
 
 // Export requires explicit overwrite confirmation.
@@ -517,7 +551,7 @@ func (m *Manager) save(c Config) error {
 	if m.closed {
 		return errors.New("manager closed")
 	}
-	v, e := m.prepare(c)
+	v, e := m.prepareMode(c, false)
 	if e != nil {
 		return e
 	}
@@ -561,29 +595,51 @@ func (m *Manager) DiagnosticConfig() (Config, error) {
 	}
 	return m.readVersion(m.manifest.Current)
 }
-func (m *Manager) prepare(c Config) (*version, error) {
+func (m *Manager) prepare(c Config) (*version, error) { return m.prepareMode(c, true) }
+func (m *Manager) prepareMode(c Config, resolve bool) (*version, error) {
 	v, e := m.writeVersion(c)
 	if e != nil {
 		return nil, e
 	}
-	if e = m.check(v); e != nil {
+	if e = m.checkMode(v, false); e == nil && resolve {
+		e = m.check(v)
+	}
+	if e != nil {
 		os.Remove(filepath.Join(m.dir, v.File))
 		return nil, e
 	}
-	v.Fingerprints, e = fingerprintsWithReader(c, m.readVaultKey)
+	if resolve {
+		v.Fingerprints, e = fingerprintsWithReader(c, m.readVaultKey)
+	} else {
+		v.Fingerprints, e = fingerprintsForSave(c)
+	}
 	if e != nil {
 		os.Remove(filepath.Join(m.dir, v.File))
 		return nil, e
 	}
 	return v, nil
 }
-func (m *Manager) unchanged(v *version) bool {
+func (m *Manager) unchanged(v *version) bool { return m.verifyVersion(v) == nil }
+func (m *Manager) verifyVersion(v *version) error {
 	c, e := m.readVersion(v)
 	if e != nil {
-		return false
+		return e
 	}
 	fp, e := fingerprintsWithReader(c, m.readVaultKey)
-	return e == nil && reflect.DeepEqual(fp, v.Fingerprints) && m.check(v) == nil
+	if e != nil {
+		return e
+	}
+	expected := make(map[string]string, len(v.Fingerprints))
+	for key, value := range v.Fingerprints {
+		if strings.HasPrefix(key, "vault:") && value == deferredVaultFingerprint {
+			value = fp[key]
+		}
+		expected[key] = value
+	}
+	if !reflect.DeepEqual(fp, expected) {
+		return errors.New("configuration or referenced file changed")
+	}
+	return m.check(v)
 }
 
 // Apply checks first. Confirmation is required only if a child must be interrupted.
@@ -655,8 +711,8 @@ func (m *Manager) Start() error {
 	if m.manifest.Current == nil {
 		return errors.New("configuration required")
 	}
-	if !m.unchanged(m.manifest.Current) {
-		return errors.New("configuration or referenced file changed")
+	if err := m.verifyVersion(m.manifest.Current); err != nil {
+		return err
 	}
 	return m.startReady(m.manifest.Current)
 }

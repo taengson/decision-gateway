@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"decision-gateway/internal/netpolicy"
+	"decision-gateway/internal/webcheck"
 	"errors"
 	"net"
 	"net/url"
@@ -61,7 +63,7 @@ func probe(ctx context.Context, target string) Diagnostic {
 	if n, e := strconv.Atoi(port); e != nil || n < 1 || n > 65535 {
 		return result
 	}
-	dialer := &net.Dialer{}
+	dialer := netpolicy.TargetDialer()
 	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(u.Hostname(), port))
 	if err == nil {
 		defer conn.Close()
@@ -83,4 +85,47 @@ func probe(ctx context.Context, target string) Diagnostic {
 		}
 	}
 	return result
+}
+
+// Draft checks intentionally do not read the manager, saved versions or vault.
+type MappingCheckRequest struct {
+	ID    string         `json:"id"`
+	Input webcheck.Input `json:"input"`
+}
+
+func (s *Service) CheckMappingDraft(req MappingCheckRequest) (webcheck.Result, error) {
+	if len(req.ID) == 0 || len(req.ID) > 80 {
+		return webcheck.Result{}, errors.New("검사 식별자가 올바르지 않습니다")
+	}
+	for _, r := range req.ID {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return webcheck.Result{}, errors.New("검사 식별자가 올바르지 않습니다")
+		}
+	}
+	s.diagMu.Lock()
+	if s.diagCancel != nil {
+		s.diagMu.Unlock()
+		return webcheck.Result{}, errors.New("다른 연결 검사가 진행 중입니다. 완료하거나 취소한 후 다시 시도하세요")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	s.diagCancel = cancel
+	s.diagID = req.ID
+	s.diagMu.Unlock()
+	defer func() {
+		cancel()
+		s.diagMu.Lock()
+		if s.diagID == req.ID {
+			s.diagCancel = nil
+			s.diagID = ""
+		}
+		s.diagMu.Unlock()
+	}()
+	return webcheck.Check(ctx, req.Input), nil
+}
+func (s *Service) CancelMappingCheck(id string) {
+	s.diagMu.Lock()
+	defer s.diagMu.Unlock()
+	if s.diagID == id && s.diagCancel != nil {
+		s.diagCancel()
+	}
 }

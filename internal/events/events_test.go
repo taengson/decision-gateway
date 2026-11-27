@@ -57,3 +57,41 @@ func TestSlowConsumerDoesNotBlockRequests(t *testing.T) {
 		t.Fatal("expected bounded queue to drop events")
 	}
 }
+
+func TestV2SequenceAndActiveSnapshot(t *testing.T) {
+	var out bytes.Buffer
+	r := NewVersion(&out, 2)
+	r.Lifecycle("ready", "")
+	started := time.Now().UTC()
+	v := Telemetry{Started: started, Method: "GET", Kind: "http", Source: "gateway"}
+	r.Start("request", v)
+	r.Snapshot()
+	r.End("request", "-", 200, time.Millisecond, v)
+	r.Flush()
+	d := json.NewDecoder(&out)
+	var previous uint64
+	var activeSeen bool
+	for d.More() {
+		var e Event
+		if err := d.Decode(&e); err != nil {
+			t.Fatal(err)
+		}
+		if e.Version != 2 || e.Sequence != previous+1 {
+			t.Fatal("sequence gap")
+		}
+		previous = e.Sequence
+		if e.Type == "snapshot" && e.Active == 1 {
+			activeSeen = true
+		}
+	}
+	if !activeSeen || previous != 5 {
+		t.Fatal("missing lifecycle observations")
+	}
+	old, _ := json.Marshal(Event{Version: 1, Telemetry: v})
+	if strings.Contains(string(old), "started_at") || strings.Contains(string(old), "method") {
+		t.Fatal("v2 fields leaked into v1")
+	}
+	if NewVersion(io.Discard, 3) != nil {
+		t.Fatal("unknown version accepted")
+	}
+}

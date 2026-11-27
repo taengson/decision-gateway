@@ -1,0 +1,122 @@
+<div id="dg-monitor-concept" class="viz-carousel" aria-label="요청 모니터링 화면 설계안" data-previous-label="이전 시안" data-next-label="다음 시안">
+  <section data-variant="운영 중심" aria-label="운영 중심 모니터링 시안"><div class="dg-stage" data-design="overview"></div></section>
+  <section data-variant="서비스 비교" aria-label="서비스 비교 중심 모니터링 시안" hidden><div class="dg-stage" data-design="services"></div></section>
+</div>
+<style>
+#dg-monitor-concept{color-scheme:light dark}
+#dg-monitor-concept [hidden]{display:none!important}
+#dg-monitor-concept .dg-stage{--dg-bg:light-dark(#f5f6f8,#171d1b);--dg-panel:light-dark(#fff,#222b26);--dg-fg:light-dark(#253b31,#e3eae5);--dg-soft:light-dark(#64776c,#b0bfb6);--dg-line:light-dark(#dde6e0,#3a4840);--dg-green:light-dark(#305d4c,#9ac8ae);--dg-tint:light-dark(#edf5f0,#283f32);--dg-error:light-dark(#a54436,#f1ae9d);--dg-errorbg:light-dark(#fff4f0,#422d27);background:var(--dg-bg);color:var(--dg-fg);font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;border:1px solid var(--dg-line);border-radius:14px;padding:24px;min-height:930px;box-sizing:border-box}
+#dg-monitor-concept .dg-stage *{box-sizing:border-box}
+#dg-monitor-concept .dg-brand{display:flex;align-items:center;gap:10px;padding-right:95px;margin-bottom:20px}
+#dg-monitor-concept .dg-mark{width:32px;height:32px;display:grid;place-items:center;background:var(--dg-green);color:var(--dg-bg);border-radius:10px;font-weight:700;font-size:18px}
+#dg-monitor-concept .dg-soft{color:var(--dg-soft);font-size:12px}
+#dg-monitor-concept .dg-nav{display:flex;gap:20px;flex-wrap:wrap;border-bottom:1px solid var(--dg-line);margin-bottom:22px;padding-bottom:10px;color:var(--dg-soft);font-size:12px}
+#dg-monitor-concept .dg-nav .current{color:var(--dg-green);font-weight:600;box-shadow:0 2px var(--dg-green)}
+#dg-monitor-concept h2{font-size:22px;letter-spacing:-.04em;margin:0;font-weight:650}#dg-monitor-concept h3{font-size:14px;margin:0;font-weight:600}#dg-monitor-concept p{margin:4px 0}
+#dg-monitor-concept .dg-head{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap}
+#dg-monitor-concept .dg-controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+#dg-monitor-concept select,#dg-monitor-concept button{font:inherit;font-size:12px;border:1px solid var(--dg-line);border-radius:7px;background:var(--dg-panel);color:var(--dg-fg);padding:7px 10px}
+#dg-monitor-concept button:focus-visible,#dg-monitor-concept select:focus-visible{outline:2px solid var(--dg-green);outline-offset:2px}
+#dg-monitor-concept button[aria-pressed=true]{background:var(--dg-green);color:var(--dg-bg);border-color:var(--dg-green)}
+#dg-monitor-concept button.dg-link{padding:0;border:0;background:transparent;color:var(--dg-green);text-align:left}
+#dg-monitor-concept .dg-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:20px}
+#dg-monitor-concept .dg-metric{background:var(--dg-panel);border:1px solid var(--dg-line);border-radius:9px;padding:12px}
+#dg-monitor-concept .dg-number{font-size:23px;letter-spacing:-.03em;font-variant-numeric:tabular-nums;font-weight:600;display:block;margin:4px 0}
+#dg-monitor-concept .dg-panels{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px;margin-bottom:16px}
+#dg-monitor-concept .dg-chart{background:var(--dg-panel);border:1px solid var(--dg-line);border-radius:10px;padding:14px;min-width:0}
+#dg-monitor-concept .dg-chart header{margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+#dg-monitor-concept .dg-chart [data-viz-container]{min-height:205px}
+#dg-monitor-concept .dg-alert{border-left:3px solid var(--dg-error);background:var(--dg-errorbg);padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0 18px;flex-wrap:wrap}
+#dg-monitor-concept .dg-alert strong{color:var(--dg-error);font-weight:600}
+#dg-monitor-concept .dg-table-wrap{overflow-x:auto}
+#dg-monitor-concept table{width:100%;border-collapse:collapse;text-align:left;font-size:12px;min-width:520px}
+#dg-monitor-concept th{color:var(--dg-soft);font-weight:500;padding:9px 8px;border-bottom:1px solid var(--dg-line)}
+#dg-monitor-concept td{padding:9px 8px;border-bottom:1px solid var(--dg-line);font-variant-numeric:tabular-nums}
+#dg-monitor-concept .dg-error-code{color:var(--dg-error)}
+#dg-monitor-concept .dg-detail{margin-top:12px;padding:12px 14px;background:var(--dg-tint);border-radius:9px}
+#dg-monitor-concept .dg-detail-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:10px}
+#dg-monitor-concept .dg-detail-grid strong{display:block;font-weight:500}
+#dg-monitor-concept .dg-footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:14px;color:var(--dg-soft);font-size:11px}
+#dg-monitor-concept .dg-badge{background:var(--dg-tint);color:var(--dg-green);padding:3px 8px;border-radius:20px;font-size:11px}
+#dg-monitor-concept .dg-services table{min-width:570px}
+@media(max-width:700px){#dg-monitor-concept .dg-stage{padding:15px;min-height:1330px}#dg-monitor-concept .dg-panels{grid-template-columns:1fr}#dg-monitor-concept .dg-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}#dg-monitor-concept .dg-detail-grid{grid-template-columns:1fr}#dg-monitor-concept .dg-nav{gap:12px}}
+</style>
+<script id="dg-monitor-core">
+(() => {
+ const services=['/web/talk','/llm/chat','/web/ui','/decision'];
+ const points=Array.from({length:12},(_,i)=>`11:${String(i*5).padStart(2,'0')}`);
+ const events=[];
+ points.forEach((time,bucket)=>services.forEach((service,s)=>{
+  const count=7+((bucket*3+s*5)%9);
+  for(let k=0;k<count;k++){
+   const fail=s===0 && ((bucket===10 && k<7)||(bucket===11 && k<3));
+   events.push({id:`r-${bucket}-${s}-${k}`,bucket,time,service,kind:s===1?'SSE':'HTTP',status:fail?504:200,ms:fail?3000:105+((bucket*39+s*71+k*17)%420),reason:fail?'연결 시간 초과':'완료'});
+  }
+ }));
+ const quantile=(values,q)=>{const a=values.slice().sort((x,y)=>x-y);return a.length?a[Math.max(0,Math.ceil(a.length*q)-1)]:null;};
+ const filtered=state=>events.filter(e=>(state.range==='hour'||e.bucket>=9)&&(state.service==='all'||e.service===state.service));
+ function configs(state,suffix){
+  const data=filtered(state), times=state.range==='hour'?points:points.slice(9);
+  const traffic={id:`traffic-${suffix}`,title:'시간대별 완료 요청',showHeader:false,height:210,columns:['시각','2xx','5xx'],rows:times.map(t=>{const a=data.filter(e=>e.time===t);return[t,a.filter(e=>e.status<500).length,a.filter(e=>e.status>=500).length];}),spec:{type:'stackedBar',x:'시각',y:['2xx','5xx'],xLabel:'시각 · 5분 구간',yLabel:'건',yDomain:[0,60],showLegend:true,colors:{'2xx':'var(--positive)','5xx':'var(--negative)'}}};
+  const latency={id:`latency-${suffix}`,title:'일반 HTTP 처리 시간',showHeader:false,height:210,columns:['시각','p50','p95'],rows:times.map(t=>{const a=data.filter(e=>e.time===t&&e.kind==='HTTP').map(e=>e.ms);return[t,quantile(a,.5),quantile(a,.95)];}),spec:{type:'line',x:'시각',y:['p50','p95'],xLabel:'시각 · 5분 구간',yLabel:'ms',showLegend:true,yDomain:[0,3200]}};
+  const comparison={id:`services-${suffix}`,title:'서비스별 완료 요청',showHeader:false,height:210,columns:['서비스','2xx','5xx'],rows:services.filter(s=>state.service==='all'||state.service===s).map(s=>{const a=data.filter(e=>e.service===s);return[s,a.filter(e=>e.status<500).length,a.filter(e=>e.status>=500).length];}),spec:{type:'horizontalStackedBar',y:'서비스',x:['2xx','5xx'],xLabel:'완료 요청 · 건',xDomain:[0,160],showLegend:true,colors:{'2xx':'var(--positive)','5xx':'var(--negative)'}}};
+  return{traffic,latency,comparison};
+ }
+ window.__dgMonitoringConcept={services,points,events,quantile,filtered,configs};
+})();
+</script>
+<script type="module">
+let mountChart=null;
+const chartImport=import('https://persistent.oaistatic.com/plugins/visualize/charts/1.2.3/element.js');
+const root=document.getElementById('dg-monitor-concept');
+const {services,quantile,filtered,configs}=window.__dgMonitoringConcept;
+let saved=window.openai?.widgetState?.modelContent;
+const initial={range:['hour','quarter'].includes(saved?.range)?saved.range:'hour',service:['all',...services].includes(saved?.service)?saved.service:'all',errors:!!saved?.errors};
+const views=[];
+for(const stage of root.querySelectorAll('.dg-stage')){
+ const design=stage.dataset.design, state={...initial}, models={compact:false};
+ stage.innerHTML=`<div class="dg-brand"><div class="dg-mark">D</div><div><strong>Decision Gateway</strong><div class="dg-soft">게이트웨이 관리 콘솔</div></div></div><nav class="dg-nav" aria-label="시안 내 화면"><span>개요</span><span>서비스 설정</span><span>모델 관리</span><span class="current">요청 모니터링</span><span>API 키 보관함</span></nav>
+ <div class="dg-head"><div><h2>요청 모니터링</h2><p class="dg-soft">${design==='overview'?'트래픽에서 이상을 찾고 요청의 실패 지점까지 확인합니다.':'어느 서비스에 요청과 오류가 집중되는지 비교합니다.'}</p></div><span class="dg-badge">설계 시안 · 예시 데이터</span></div>
+ <div class="dg-controls"><label>기간 <select data-period><option value="hour">최근 1시간</option><option value="quarter">최근 15분</option></select></label><label>서비스 <select data-service><option value="all">전체 서비스</option>${services.map(s=>`<option>${s}</option>`).join('')}</select></label><button type="button" data-errors aria-pressed="false">오류 요청만</button><span class="dg-soft" data-window>11:00–12:00 · 수집 구간 표시</span></div>
+ <div class="dg-metrics"><div class="dg-metric"><span class="dg-soft">완료 요청</span><span class="dg-number" data-total></span><span class="dg-soft">선택한 기간·서비스</span></div><div class="dg-metric"><span class="dg-soft">5xx 비율</span><span class="dg-number" data-failure></span><span class="dg-soft" data-failure-count></span></div><div class="dg-metric"><span class="dg-soft">일반 HTTP p95</span><span class="dg-number" data-p95></span><span class="dg-soft">스트림 지속시간 제외</span></div><div class="dg-metric"><span class="dg-soft">진행 중</span><span class="dg-number" data-active></span><span class="dg-soft">별도 실시간 관측값</span></div></div>
+ <div class="dg-panels"><section class="dg-chart" data-viz-composition><header><h3>${design==='overview'?'시간대별 요청량':'서비스별 요청량'}</h3><span class="dg-soft">2xx / 5xx</span></header><div data-viz-container data-chart-a></div></section><section class="dg-chart" data-viz-composition><header><h3>일반 HTTP 처리 시간</h3><span class="dg-soft">p50 / p95 · ms</span></header><div data-viz-container data-chart-b></div></section></div>
+ <div class="dg-alert" data-incident><div><strong>/web/talk · 연결 시간 초과 집중</strong><div class="dg-soft">11:50–12:00 · 504는 원인 분류와 함께 표시</div></div><button type="button" data-open-incident>관련 오류 보기 →</button></div>
+ <section class="dg-services" ${design==='overview'?'hidden':''}><div class="dg-head"><h3>서비스 비교</h3><span class="dg-soft">처리량과 지연·오류를 함께 확인</span></div><div class="dg-table-wrap"><table><thead><tr><th>서비스</th><th>완료</th><th>5xx</th><th>일반 HTTP p95</th><th>유형</th></tr></thead><tbody data-service-rows></tbody></table></div></section>
+ <section data-requests-panel><div class="dg-head"><h3>최근 요청</h3><span class="dg-soft" data-request-count></span></div><div class="dg-table-wrap"><table><thead><tr><th>시각</th><th>서비스</th><th>상태</th><th>처리 시간</th><th>분류</th><th></th></tr></thead><tbody data-rows></tbody></table></div></section><div data-detail hidden></div>
+ <div class="dg-footer"><span>API 키·본문·쿠키·쿼리 수집 안 함</span><span>완료 요청 기준 · 긴 연결은 별도 집계</span></div>`;
+ let a=null,b=null;
+ stage.setAttribute('aria-label',design==='overview'?'운영 중심 화면':'서비스 비교 화면');
+ const period=stage.querySelector('[data-period]'),service=stage.querySelector('[data-service]'),errorToggle=stage.querySelector('[data-errors]');
+ const save=()=>{window.openai?.setWidgetState({modelContent:{range:state.range,service:state.service,errors:state.errors},privateContent:null})?.catch(()=>{});};
+ function detail(e){const box=stage.querySelector('[data-detail]');box.hidden=false;box.className='dg-detail';box.innerHTML=`<div class="dg-head"><strong>${e.service} · 요청 상세</strong><button type="button" data-close>닫기</button></div><p>${e.status===504?'연결 시간 초과 · 대상 서버와 TCP 연결을 맺지 못했습니다.':'요청 완료 · 서버 응답을 전달했습니다.'}</p><div class="dg-detail-grid"><div><span class="dg-soft">연결</span><strong>${e.status===504?'3,000 ms · 실패':'연결 성공'}</strong></div><div><span class="dg-soft">서버 응답 대기</span><strong>${e.status===504?'미도달':'응답 수신'}</strong></div><div><span class="dg-soft">전송</span><strong>${e.status===504?'미시작':e.kind==='SSE'?'스트림 · 별도 표시':'완료'}</strong></div></div><p class="dg-soft">${e.id} · 경로·헤더·본문 원문 없이 분류와 시간만 표시</p>`;box.querySelector('[data-close]').onclick=()=>{box.hidden=true;};}
+ function render(){
+  const data=filtered(state),fails=data.filter(e=>e.status>=500),http=data.filter(e=>e.kind==='HTTP').map(e=>e.ms),p95=quantile(http,.95),chosen=state.errors?fails:data;
+  stage.querySelector('[data-window]').textContent=(state.range==='hour'?'11:00–12:00':'11:45–12:00')+' · 수집 구간 표시';
+  stage.querySelector('.dg-services').hidden=design==='overview'||state.service!=='all';
+  stage.querySelector('[data-requests-panel]').hidden=design==='services'&&state.service==='all';
+  period.value=state.range;service.value=state.service;errorToggle.setAttribute('aria-pressed',String(state.errors));
+  stage.querySelector('[data-total]').textContent=`${data.length}건`;stage.querySelector('[data-failure]').textContent=`${data.length?(fails.length/data.length*100).toFixed(1):'0.0'}%`;stage.querySelector('[data-failure-count]').textContent=`5xx ${fails.length}건 / ${data.length}건`;
+  stage.querySelector('[data-p95]').textContent=p95===null?'해당 없음':`${p95.toLocaleString()} ms`;
+  stage.querySelector('[data-active]').textContent=state.service==='all'?'4건':state.service==='/llm/chat'?'3건':state.service==='/web/talk'?'1건':'0건';
+  stage.querySelector('[data-incident]').hidden=!fails.length;
+  const rows=chosen.slice().sort((x,y)=>y.bucket-x.bucket || (y.status-x.status)).slice(0,models.compact?4:6);
+  stage.querySelector('[data-request-count]').textContent=`${state.errors?'오류 ':''}${chosen.length}건 중 최근 ${rows.length}건`;
+  stage.querySelector('[data-rows]').innerHTML=rows.length?rows.map((e,i)=>`<tr><td>${e.time}</td><td>${e.service}</td><td class="${e.status>=500?'dg-error-code':''}">${e.status}</td><td>${e.ms.toLocaleString()} ms</td><td>${e.status===504?'연결 시간 초과':e.kind==='SSE'?'SSE 종료':'완료'}</td><td><button type="button" class="dg-link" data-index="${i}">상세 →</button></td></tr>`).join(''):'<tr><td colspan="6">선택한 조건의 요청이 없습니다.</td></tr>';
+  for(const btn of stage.querySelectorAll('[data-index]'))btn.onclick=()=>detail(rows[Number(btn.dataset.index)]);
+  stage.querySelector('[data-service-rows]').innerHTML=services.filter(s=>state.service==='all'||state.service===s).map(s=>{const x=data.filter(e=>e.service===s),q=quantile(x.filter(e=>e.kind==='HTTP').map(e=>e.ms),.95);return`<tr><td><button type="button" class="dg-link" data-route="${s}">${s}</button></td><td>${x.length}</td><td>${x.filter(e=>e.status>=500).length}</td><td>${q===null?'해당 없음':`${q.toLocaleString()} ms`}</td><td>${s==='/llm/chat'?'SSE':'HTTP'}</td></tr>`;}).join('');
+  for(const btn of stage.querySelectorAll('[data-route]'))btn.onclick=()=>{state.service=btn.dataset.route;stage.querySelector('[data-detail]').hidden=true;render();save();};
+  const cfg=configs(state,design);
+  if(mountChart && !stage.parentElement.hidden){
+   if(a)a.config=cfg[design==='overview'?'traffic':'comparison'];else a=mountChart(stage.querySelector('[data-chart-a]'),cfg[design==='overview'?'traffic':'comparison']);
+   if(b)b.config=cfg.latency;else b=mountChart(stage.querySelector('[data-chart-b]'),cfg.latency);
+  }
+ }
+ period.onchange=()=>{state.range=period.value;stage.querySelector('[data-detail]').hidden=true;render();save();};service.onchange=()=>{state.service=service.value;stage.querySelector('[data-detail]').hidden=true;render();save();};errorToggle.onclick=()=>{state.errors=!state.errors;render();save();};
+ stage.querySelector('[data-open-incident]').onclick=()=>{state.service='/web/talk';state.errors=true;render();detail(filtered(state).find(e=>e.status===504));save();};
+ render();views.push({state,render});
+ const observer=new MutationObserver(()=>{if(!stage.parentElement.hidden)render();});observer.observe(stage.parentElement,{attributes:true,attributeFilter:['hidden']});
+ if(globalThis.Tweak){const tweak=new Tweak({container:stage,onChange:render});tweak.addToggle(models,'compact',{label:'최근 요청 목록 간결하게'});}
+}
+chartImport.then(module=>{mountChart=module.mountChart;for(const view of views)view.render();}).catch(()=>{for(const container of root.querySelectorAll('[data-viz-container]'))container.textContent='그래프를 불러오지 못했습니다.';});
+window.addEventListener('openai:set_globals',event=>{const s=event.detail?.globals?.widgetState?.modelContent;if(!s)return;for(const view of views){if(['hour','quarter'].includes(s.range))view.state.range=s.range;if(['all',...services].includes(s.service))view.state.service=s.service;if(typeof s.errors==='boolean')view.state.errors=s.errors;view.render();}});
+</script>

@@ -26,6 +26,8 @@ type Decision struct {
 	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
 }
 type Mapping struct {
+	PublicHost     string `json:"public_host,omitempty"`
+	EntryPath      string `json:"entry_path,omitempty"`
 	Prefix         string `json:"prefix"`
 	TargetURL      string `json:"target_url"`
 	Criteria       string `json:"criteria,omitempty"`
@@ -155,7 +157,15 @@ func encode(c Config) ([]byte, error) {
 // fingerprints never leave the management layer.
 func fingerprints(c Config) (map[string]string, error) { return fingerprintsWithReader(c, nil) }
 
+const deferredVaultFingerprint = "deferred-until-start"
+
+func fingerprintsForSave(c Config) (map[string]string, error) {
+	return fingerprintConfig(c, nil, false)
+}
 func fingerprintsWithReader(c Config, read func(string) (string, error)) (map[string]string, error) {
+	return fingerprintConfig(c, read, true)
+}
+func fingerprintConfig(c Config, read func(string) (string, error), resolve bool) (map[string]string, error) {
 	paths := []string{}
 	for _, m := range c.Mappings {
 		if m.APIKeyFile != "" {
@@ -171,6 +181,10 @@ func fingerprintsWithReader(c Config, read func(string) (string, error)) (map[st
 			return nil, errors.New("기존 Keychain 참조가 있습니다. API 키를 새로 입력하세요")
 		}
 		if m.APIKeyVaultRef != "" {
+			if !resolve {
+				out["vault:"+m.APIKeyVaultRef] = deferredVaultFingerprint
+				continue
+			}
 			if read == nil {
 				return nil, errors.New("보관함을 잠금 해제하세요")
 			}

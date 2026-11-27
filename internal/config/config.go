@@ -23,6 +23,8 @@ import (
 )
 
 type Mapping struct {
+	PublicHost     string   `json:"public_host,omitempty"`
+	EntryPath      string   `json:"entry_path,omitempty"`
 	Prefix         string   `json:"prefix"`
 	TargetURL      string   `json:"target_url"`
 	Criteria       string   `json:"criteria,omitempty"`
@@ -73,6 +75,13 @@ func Load(path string) (*Config, error) { return LoadWithSecrets(path, nil) }
 
 // LoadWithSecrets resolves vault references supplied privately by the desktop parent.
 func LoadWithSecrets(path string, secrets map[string]string) (*Config, error) {
+	return load(path, secrets, true)
+}
+
+// LoadStructure validates references and policy without resolving API key values.
+// It is for editing only: the returned configuration must never be served.
+func LoadStructure(path string) (*Config, error) { return load(path, nil, false) }
+func load(path string, secrets map[string]string, resolve bool) (*Config, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -137,6 +146,29 @@ func LoadWithSecrets(path string, secrets map[string]string) (*Config, error) {
 		if m.Type != "web" && m.Type != "api" {
 			return nil, errors.New("invalid mapping type")
 		}
+		if err := ValidateWebHost(m.PublicHost, m.Type); err != nil {
+			return nil, err
+		}
+		if m.PublicHost != "" {
+			m.PublicHost = CanonicalHost(m.PublicHost)
+			for j := 0; j < i; j++ {
+				if CanonicalHost(c.Mappings[j].PublicHost) == m.PublicHost {
+					return nil, errors.New("duplicate web public host")
+				}
+			}
+			if c.Private != nil {
+				if RequestHostname(c.Private.Host) == m.PublicHost {
+					return nil, errors.New("web public host conflicts with gateway host")
+				}
+				cert, err := x509.ParseCertificate(c.Private.Certificate.Certificate[0])
+				if err != nil || cert.VerifyHostname(m.PublicHost) != nil {
+					return nil, errors.New("web public host is not covered by gateway certificate")
+				}
+			}
+		}
+		if err := ValidateEntryPath(m.EntryPath, m.Type); err != nil {
+			return nil, err
+		}
 		if m.WebRoot && m.Type != "web" {
 			return nil, errors.New("root mapping must be a web service")
 		}
@@ -149,28 +181,11 @@ func LoadWithSecrets(path string, secrets map[string]string) (*Config, error) {
 				return nil, errors.New("overlapping prefixes")
 			}
 		}
-		u, err := url.Parse(m.TargetURL)
-		if err != nil || u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" {
-			return nil, errors.New("invalid target URL")
-		}
-		if u.Hostname() == "" || strings.ContainsAny(u.Hostname(), " /\\%") {
-			return nil, errors.New("invalid target host")
-		}
-		if port := u.Port(); port != "" {
-			n, e := strconv.Atoi(port)
-			if e != nil || n < 1 || n > 65535 {
-				return nil, errors.New("invalid target port")
-			}
-		}
-		if u.Path != "" {
-			if err := ValidatePath(u.EscapedPath()); err != nil {
-				return nil, errors.New("invalid target base path")
-			}
+		u, err := ValidateTargetURL(m.TargetURL, c.Private != nil)
+		if err != nil {
+			return nil, err
 		}
 		ip := net.ParseIP(u.Hostname())
-		if ip == nil || ip.IsUnspecified() || ip.IsMulticast() || (!ip.IsLoopback() && !ip.IsPrivate() && (c.Private == nil || u.Scheme != "https" || u.Port() == "")) {
-			return nil, errors.New("invalid or unauthorized target")
-		}
 		sources := 0
 		for _, source := range []string{m.APIKeyFile, m.APIKeyRef, m.APIKeyVaultRef} {
 			if source != "" {
@@ -183,13 +198,19 @@ func LoadWithSecrets(path string, secrets map[string]string) (*Config, error) {
 		if m.APIKeyVaultRef != "" {
 			ref := m.APIKeyVaultRef
 			_, refErr := hex.DecodeString(ref)
-			key, ok := secrets[ref]
-			normalized, keyErr := apikey.Normalize(key)
-			if len(ref) != 32 || refErr != nil || !ok || keyErr != nil || normalized != key || m.Type != "api" || (u.Scheme != "https" && !ip.IsPrivate()) {
+			if len(ref) != 32 || refErr != nil || m.Type != "api" || (u.Scheme != "https" && !ip.IsPrivate()) {
 				return nil, errors.New("invalid vault API key")
 			}
-			m.APIKey = key
+			if resolve {
+				key, ok := secrets[ref]
+				normalized, keyErr := apikey.Normalize(key)
+				if !ok || keyErr != nil || normalized != key {
+					return nil, errors.New("invalid vault API key")
+				}
+				m.APIKey = key
+			}
 		}
+
 		if m.APIKeyRef != "" {
 			if m.Type != "api" || (u.Scheme != "https" && !ip.IsPrivate()) || len(m.APIKeyRef) != 32 {
 				return nil, errors.New("invalid Keychain API key reference")
@@ -197,11 +218,13 @@ func LoadWithSecrets(path string, secrets map[string]string) (*Config, error) {
 			if _, err := hex.DecodeString(m.APIKeyRef); err != nil {
 				return nil, errors.New("invalid Keychain API key reference")
 			}
-			key, err := keychain.Read(m.APIKeyRef)
-			if normalized, validationErr := apikey.Normalize(key); err != nil || validationErr != nil || normalized != key {
-				return nil, errors.New("invalid Keychain API key")
+			if resolve {
+				key, err := keychain.Read(m.APIKeyRef)
+				if normalized, validationErr := apikey.Normalize(key); err != nil || validationErr != nil || normalized != key {
+					return nil, errors.New("invalid Keychain API key")
+				}
+				m.APIKey = key
 			}
-			m.APIKey = key
 		}
 		if m.APIKeyFile != "" {
 			if m.Type != "api" || (u.Scheme != "https" && !ip.IsPrivate()) {
@@ -211,11 +234,13 @@ func LoadWithSecrets(path string, secrets map[string]string) (*Config, error) {
 			if !filepath.IsAbs(keyPath) {
 				keyPath = filepath.Join(filepath.Dir(path), keyPath)
 			}
-			key, err := readAPIKey(keyPath)
-			if err != nil {
-				return nil, errors.New("invalid API key file")
+			if resolve {
+				key, err := readAPIKey(keyPath)
+				if err != nil {
+					return nil, errors.New("invalid API key file")
+				}
+				m.APIKey = key
 			}
-			m.APIKey = key
 		}
 		m.Target = u
 		sum := sha256.Sum256([]byte(m.Prefix))

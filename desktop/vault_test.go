@@ -394,3 +394,69 @@ func TestVaultKeyRegistrationSavesConnectionAndRollsBackFailedConfig(t *testing.
 		t.Fatal("failed registration left a new key on disk")
 	}
 }
+
+func TestLockedVaultAllowsCheckAndSaveWithoutChangingKeys(t *testing.T) {
+	m, err := OpenAt(binary(t), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Shutdown(true)
+	if err = m.CreateVault(testPassword); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := m.StoreVaultKey(testSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := config(freePort(t))
+	c.Mappings = []Mapping{{Prefix: "/api", Type: "api", TargetURL: "https://127.0.0.1:1", APIKeyVaultRef: ref}}
+	if err = m.Save(c); err != nil {
+		t.Fatal(err)
+	}
+	m.LockVault()
+	before, err := os.ReadFile(m.vaultPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Mappings = append(c.Mappings, Mapping{Prefix: "/web", Type: "web", TargetURL: "https://portal.example.com/frame.jsp"})
+	if err = m.Check(c); err != nil {
+		t.Fatalf("edit check unnecessarily unlocked vault: %v", err)
+	}
+	if err = m.Save(c); err != nil {
+		t.Fatalf("edit save unnecessarily unlocked vault: %v", err)
+	}
+	after, _ := os.ReadFile(m.vaultPath())
+	if !bytes.Equal(before, after) {
+		t.Fatal("saving settings changed encrypted vault")
+	}
+	state, _ := m.VaultState()
+	if state.Unlocked {
+		t.Fatal("save unlocked vault")
+	}
+	if err = m.Start(); err == nil || !strings.Contains(err.Error(), "잠금 해제") {
+		t.Fatalf("start did not require existing key: %v", err)
+	}
+	if err = m.UnlockVault(testPassword); err != nil {
+		t.Fatal(err)
+	}
+	if err = m.Start(); err != nil {
+		t.Fatalf("deferred fingerprint prevents start: %v", err)
+	}
+}
+func TestTargetIssuesDoNotRequireVault(t *testing.T) {
+	m, err := OpenAt(binary(t), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Shutdown(true)
+	c := config(freePort(t))
+	c.Mappings[0] = Mapping{Prefix: "/api", Type: "api", TargetURL: "http://192.168.1.2", APIKeyVaultRef: strings.Repeat("a", 32)}
+	c.Mappings = append(c.Mappings, Mapping{Prefix: "/bad", TargetURL: "http://domain.example"})
+	issues := MappingIssues(c)
+	if len(issues) != 1 || issues[0].Index != 1 || issues[0].Field != "target_url" {
+		t.Fatal("URL error not attributed to mapping")
+	}
+	if err = m.Save(c); err == nil || !strings.Contains(err.Error(), "서비스 2 (/bad)") {
+		t.Fatalf("vault error masked invalid target: %v", err)
+	}
+}

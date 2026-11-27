@@ -2,8 +2,10 @@ package desktop
 
 import (
 	"bufio"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os/exec"
 	"path/filepath"
@@ -16,7 +18,7 @@ func (m *Manager) start(v *version) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(m.cli, "-config", filepath.Join(m.dir, v.File), "-events-json", "-parent-stdin")
+	cmd := exec.Command(m.cli, "-config", filepath.Join(m.dir, v.File), "-events-json", "-events-version", "2", "-parent-stdin")
 	cleanup, err := m.secretPipe(cmd, c)
 	if err != nil {
 		return err
@@ -29,6 +31,11 @@ func (m *Manager) start(v *version) error {
 	}
 	m.generation++
 	p := &child{done: make(chan struct{}), ready: make(chan struct{}), generation: m.generation, version: v}
+	p.services = make(map[string]monitorService)
+	for _, mp := range c.Mappings {
+		key := fmt.Sprintf("%x", sha256.Sum256([]byte(mp.Prefix)))
+		p.services[key] = monitorService{ID: key, Prefix: mp.Prefix, Enabled: mp.Active == nil || *mp.Active}
+	}
 	m.state = Starting
 	m.status = Status{}
 	m.startedAt = time.Time{}
@@ -108,6 +115,9 @@ func (m *Manager) consume(p *child, out io.ReadCloser) {
 	_ = p.stdin.Close()
 	m.mu.Lock()
 	if m.process == p {
+		if m.monitor != nil {
+			m.monitor.end(p.runID)
+		}
 		m.process = nil
 		m.startedAt = time.Time{}
 		if m.state == Stopping {
@@ -122,7 +132,7 @@ func (m *Manager) consume(p *child, out io.ReadCloser) {
 	close(p.done)
 }
 func (m *Manager) event(p *child, e Event) {
-	if e.Version != 1 || len(e.RunID) != 32 || !isHex(e.RunID) {
+	if (e.Version != 1 && e.Version != 2) || len(e.RunID) != 32 || !isHex(e.RunID) {
 		return
 	}
 	m.mu.Lock()
@@ -136,6 +146,19 @@ func (m *Manager) event(p *child, e Event) {
 	if p.runID != e.RunID {
 		return
 	}
+	if p.eventVersion != 0 && p.eventVersion != e.Version {
+		return
+	}
+	if e.Version == 2 {
+		if e.Sequence == 0 || e.Sequence <= p.sequence {
+			return
+		}
+		if m.monitor != nil && e.Sequence > p.sequence+1 {
+			m.monitor.gap(e.Time)
+		}
+		p.sequence = e.Sequence
+	}
+	p.eventVersion = e.Version
 	switch e.Type {
 	case "failed":
 		if m.state == Starting && (e.Code == "listen_in_use" || e.Code == "listen_address_unavailable" || e.Code == "listen_failed") {
@@ -144,8 +167,22 @@ func (m *Manager) event(p *child, e Event) {
 	case "ready":
 		if m.state == Starting {
 			m.state = Running
+			if m.monitor != nil {
+				m.monitor.begin(e.RunID, p.version, p.services, e.Version, e.Time)
+			}
 			close(p.ready)
 		}
+	case "request_start", "request_update", "request_end":
+		if e.Version != 2 || !validObservation(e) {
+			return
+		}
+		if m.monitor != nil {
+			m.monitor.observe(Event{Version: 2, RunID: e.RunID, Type: e.Type, Time: e.Time, RequestID: e.RequestID, ServerID: e.ServerID, Status: e.Status, Duration: e.Duration, Telemetry: e.Telemetry}, p.version, p.services)
+		}
+		if e.Type != "request_end" {
+			return
+		}
+		fallthrough
 	case "request":
 		if len(e.RequestID) != 32 || !isHex(e.RequestID) || (e.ServerID != "-" && (len(e.ServerID) != 64 || !isHex(e.ServerID))) || e.Status < 100 || e.Status > 599 || e.Duration < 0 {
 			return
@@ -157,7 +194,7 @@ func (m *Manager) event(p *child, e Event) {
 			m.status.Recent = append([]Event(nil), m.status.Recent[len(m.status.Recent)-200:]...)
 		}
 	case "snapshot":
-		if e.DurationTotal < 0 {
+		if e.DurationTotal < 0 || e.Active < 0 {
 			return
 		}
 		m.status.Total = e.Total
@@ -165,6 +202,9 @@ func (m *Manager) event(p *child, e Event) {
 		m.status.Errors5 = e.Errors5
 		m.status.DurationTotal = e.DurationTotal
 		m.status.Dropped = e.Dropped
+		if m.monitor != nil && e.Version == 2 {
+			m.monitor.snapshot(e)
+		}
 	}
 }
 func (m *Manager) stop() {

@@ -24,13 +24,15 @@ import (
 func main() {
 	path := flag.String("config", "", "path to JSON configuration")
 	check := flag.Bool("check", false, "validate configuration without listening")
+	structureOnly := flag.Bool("check-structure", false, "check configuration without resolving API key values (requires -check)")
 	eventMode := flag.Bool("events-json", false, "emit management events as JSON lines")
+	eventVersion := flag.Int("events-version", 1, "management event version (1 or 2)")
 	parentStdin := flag.Bool("parent-stdin", false, "stop when parent stdin closes")
 	secretsFD := flag.Int("secrets-fd", 0, "private desktop secret pipe (fd 3)")
 	flag.Parse()
 	var reporter *events.Reporter
 	if *eventMode {
-		reporter = events.New(os.Stdout)
+		reporter = events.NewVersion(os.Stdout, *eventVersion)
 		if reporter == nil {
 			fmt.Fprintln(os.Stderr, "event initialization failed")
 			os.Exit(1)
@@ -63,7 +65,17 @@ func main() {
 		}
 		f.Close()
 	}
-	c, err := config.LoadWithSecrets(*path, secrets)
+	if *structureOnly && (!*check || *secretsFD != 0) {
+		fmt.Fprintln(os.Stderr, "-check-structure requires -check and no secret pipe")
+		os.Exit(2)
+	}
+	var c *config.Config
+	var err error
+	if *structureOnly {
+		c, err = config.LoadStructure(*path)
+	} else {
+		c, err = config.LoadWithSecrets(*path, secrets)
+	}
 	clear(secrets)
 	if err != nil {
 		if reporter != nil {

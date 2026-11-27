@@ -22,6 +22,7 @@ type Service struct {
 	manager             *desktop.Manager
 	diagMu              sync.Mutex
 	diagCancel          func()
+	diagID              string
 	modelMu             sync.Mutex
 	modelAction         string
 	modelMessage        string
@@ -62,6 +63,12 @@ func (s *Service) ResetVault(confirmation string) (desktop.Config, error) {
 func (s *Service) Saved() (desktop.Config, error) { return s.manager.Saved() }
 func (s *Service) Status() desktop.Status         { return s.manager.Status() }
 func (s *Service) ViewState() desktop.ViewState   { return s.manager.ViewState() }
+func (s *Service) MappingIssues(c desktop.Config) []desktop.MappingIssue {
+	return desktop.MappingIssues(c)
+}
+func (s *Service) RequestMonitoring(q desktop.MonitorQuery) desktop.MonitorView {
+	return s.manager.RequestMonitoring(q)
+}
 func (s *Service) Import(path, tlsDir string) (desktop.Config, error) {
 	return desktop.Import(path, tlsDir)
 }

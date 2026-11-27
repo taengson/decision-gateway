@@ -8,7 +8,9 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/http/httputil"
+	"net/url"
 	"strings"
 	"time"
 
@@ -18,6 +20,8 @@ import (
 )
 
 type Gateway struct {
+	listen        string
+	hostMappings  map[string]int
 	mappings      []config.Mapping
 	transport     *http.Transport
 	apiTransport  *http.Transport
@@ -32,14 +36,20 @@ type Gateway struct {
 func (g *Gateway) Observe(reporter *events.Reporter) { g.observer = reporter }
 
 func New(c *config.Config) *Gateway {
-	t := &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 3 * time.Second}).DialContext, TLSHandshakeTimeout: 3 * time.Second, ResponseHeaderTimeout: 15 * time.Second}
+	t := &http.Transport{Proxy: nil, DialContext: targetDialer().DialContext, TLSHandshakeTimeout: 3 * time.Second, ResponseHeaderTimeout: 15 * time.Second}
 	apiTransport := t.Clone()
 	apiTransport.ResponseHeaderTimeout = 120 * time.Second
 	// Avoid replaying POST requests on reused connections, including those with
 	// idempotency headers, by opening a fresh connection for every request.
 	t.DisableKeepAlives = true
 	apiTransport.DisableKeepAlives = true
-	return &Gateway{mappings: append([]config.Mapping(nil), c.Mappings...), transport: t, apiTransport: apiTransport, slots: make(chan struct{}, 16), private: c.Private, decision: c.Decision, decisionSlots: make(chan struct{}, 2)}
+	hosts := map[string]int{}
+	for i, m := range c.Mappings {
+		if m.PublicHost != "" {
+			hosts[config.CanonicalHost(m.PublicHost)] = i
+		}
+	}
+	return &Gateway{listen: c.Listen, hostMappings: hosts, mappings: append([]config.Mapping(nil), c.Mappings...), transport: t, apiTransport: apiTransport, slots: make(chan struct{}, 16), private: c.Private, decision: c.Decision, decisionSlots: make(chan struct{}, 2)}
 }
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -53,14 +63,68 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Request-ID", id)
 	serverID := "-"
 	status := 200
+	hostIndex, hostScoped := g.hostMappings[config.RequestHostname(r.Host)]
+	diagnosticRequest := hostScoped && r.URL.Path == "/__gateway/host-check" && (r.Method == "GET" || r.Method == "HEAD")
+	clientContext := r.Context()
+	observation := events.Telemetry{Method: normalizedMethod(r.Method), Kind: "pending", Started: start.UTC(), Source: "gateway"}
+	trace := &requestTrace{}
+	if g.observer != nil && !diagnosticRequest {
+		g.observer.Start(id, observation)
+	}
 	defer func() {
+		panicked := recover()
+		if panicked != nil {
+			observation.Outcome = "failed"
+			observation.ErrorCode = "transfer_failure"
+			observation.Stage = "transfer"
+		}
+		if clientContext.Err() != nil {
+			observation.Outcome = "canceled"
+			observation.ErrorCode = "client_canceled"
+			observation.Stage = "client"
+		}
+		if observation.Outcome == "" {
+			observation.Outcome = "completed"
+		}
+		if observation.Kind == "pending" {
+			observation.Kind = "http"
+		}
+		trace.times(&observation)
 		duration := time.Since(start)
 		log.Printf("request_id=%s server_id=%s status=%d duration=%s", id, serverID, status, duration)
-		if g.observer != nil {
-			g.observer.Request(id, serverID, status, duration)
+		if g.observer != nil && !diagnosticRequest {
+			g.observer.End(id, serverID, status, duration, observation)
+		}
+		if panicked != nil {
+			panic(panicked)
 		}
 	}()
-	fail := func(code int, msg string) { status = code; http.Error(w, msg, code) }
+	fail := func(code int, msg string) {
+		status = code
+		observation.Outcome = "failed"
+		observation.Stage = "gateway"
+		switch code {
+		case 400, 421:
+			observation.ErrorCode = "invalid_request"
+		case 403:
+			observation.ErrorCode = "access_denied"
+		case 404:
+			observation.ErrorCode = "unregistered_path"
+		case 429:
+			observation.ErrorCode = "concurrency_limit"
+		case 413:
+			observation.ErrorCode = "size_limit"
+		}
+		http.Error(w, msg, code)
+	}
+	if len(g.hostMappings) > 0 && !hostScoped && g.private == nil {
+		host := config.RequestHostname(r.Host)
+		listenHost, _, _ := net.SplitHostPort(g.listen)
+		if host != "localhost" && host != "127.0.0.1" && host != "::1" && host != config.CanonicalHost(listenHost) {
+			fail(http.StatusMisdirectedRequest, "unknown gateway host")
+			return
+		}
+	}
 	if g.private != nil {
 		host, _, err := net.SplitHostPort(r.RemoteAddr)
 		ip := net.ParseIP(host)
@@ -75,7 +139,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fail(http.StatusForbidden, "forbidden")
 			return
 		}
-		if !strings.EqualFold(r.Host, g.private.Host) {
+		if !strings.EqualFold(r.Host, g.private.Host) && !hostScoped {
 			fail(http.StatusBadRequest, "bad request")
 			return
 		}
@@ -93,19 +157,24 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if explicitID == "" && !directBrowserNavigation(r) {
 		referredID = webReferrerMapping(r, g.mappings)
 	}
-	if g.decision != nil && g.decision.Enabled {
+	if !hostScoped && g.decision != nil && g.decision.Enabled {
 		if r.URL.Path == "/__gateway/find" {
 			status = g.serveDiscovery(w, r, true)
+			discoveryOutcome(&observation, status)
 			return
 		}
 		// Browser address-bar navigation may use discovery even with a root web app;
 		// its assets and same-origin app navigations continue using the fallback.
 		if explicitID == "" && referredID == "" && browserNavigation(r) && (routing.Decide(r.URL.Path, g.mappings) == "" || directBrowserNavigation(r)) {
 			status = g.serveDiscovery(w, r, false)
+			discoveryOutcome(&observation, status)
 			return
 		}
 	}
 	serverID = referredID
+	if hostScoped {
+		serverID = g.mappings[hostIndex].ID
+	}
 	if serverID == "" {
 		serverID = routing.Decide(r.URL.Path, g.mappings)
 	}
@@ -125,21 +194,80 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(404, "not found")
 		return
 	}
+	if hostScoped && r.URL.Path == "/__gateway/host-check" && (r.Method == "GET" || r.Method == "HEAD") {
+		status = 200
+		w.Header().Set("X-Decision-Gateway-Service", mapping.ID)
+		w.Header().Set("X-Decision-Gateway-Mapping", config.WebMappingIdentity(*mapping))
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(200)
+		return
+	}
+	if hostScoped {
+		scoped := *mapping
+		scoped.WebRoot = true
+		mapping = &scoped
+		referredID = ""
+	} else if mapping.PublicHost != "" {
+		if r.Method != "GET" && r.Method != "HEAD" {
+			fail(http.StatusConflict, "use the service-specific gateway address")
+			return
+		}
+		u := *r.URL
+		u.Scheme, u.Host, u.User = "", "", nil
+		u.Scheme = ""
+		u.Host = ""
+		u.User = nil
+		suffix := strings.TrimPrefix(r.URL.Path, mapping.Prefix)
+		rawSuffix := r.URL.EscapedPath()
+		if r.URL.Path == mapping.Prefix || strings.HasPrefix(r.URL.Path, mapping.Prefix+"/") {
+			rawSuffix = escapedSuffix(r.URL.EscapedPath(), len(mapping.Prefix))
+		}
+		if suffix == "" {
+			suffix = "/"
+			rawSuffix = "/"
+		}
+		u.Path, u.RawPath = suffix, rawSuffix
+		status = http.StatusTemporaryRedirect
+		http.Redirect(w, r, config.WebPublicOrigin(mapping.PublicHost, g.listen, g.private)+u.String(), status)
+		return
+	}
+	if g.observer != nil {
+		g.observer.Update(id, serverID, observation)
+	}
 	upgrade := r.Header.Get("Upgrade") != "" || strings.Contains(strings.ToLower(r.Header.Get("Connection")), "upgrade")
 	websocket := upgrade && mapping.Type == "web" && r.Method == http.MethodGet && strings.EqualFold(r.Header.Get("Upgrade"), "websocket") && headerHasToken(r.Header.Values("Connection"), "upgrade")
 	if upgrade && !websocket {
 		fail(http.StatusBadRequest, "bad request")
 		return
 	}
-	if mapping.WebRoot && (r.URL.Path == mapping.Prefix || r.URL.Path == mapping.Prefix+"/") && (r.Method == "GET" || r.Method == "HEAD") {
+	if !hostScoped && mapping.WebRoot && (r.URL.Path == mapping.Prefix || r.URL.Path == mapping.Prefix+"/") && (r.Method == "GET" || r.Method == "HEAD") {
 		u := *r.URL
+		u.Scheme, u.Host, u.User = "", "", nil
 		u.Path, u.RawPath = "/", ""
+		if mapping.EntryPath != "" {
+			e, _ := url.Parse(mapping.EntryPath)
+			u.Path, u.RawPath = e.Path, e.RawPath
+		}
+		status = http.StatusTemporaryRedirect
+		http.Redirect(w, r, u.String(), status)
+		return
+	}
+	if mapping.Type == "web" && mapping.EntryPath != "" && mapping.EntryPath != "/" && ((mapping.WebRoot && r.URL.Path == "/") || (!mapping.WebRoot && (r.URL.Path == mapping.Prefix || r.URL.Path == mapping.Prefix+"/"))) && (r.Method == "GET" || r.Method == "HEAD") {
+		u := *r.URL
+		u.Scheme, u.Host, u.User = "", "", nil
+		e, _ := url.Parse(mapping.EntryPath)
+		prefix := mapping.Prefix
+		if mapping.WebRoot {
+			prefix = ""
+		}
+		u.Path, u.RawPath = prefix+e.Path, prefix+e.EscapedPath()
 		status = http.StatusTemporaryRedirect
 		http.Redirect(w, r, u.String(), status)
 		return
 	}
 	if mapping.Type == "web" && r.URL.Path == mapping.Prefix && (r.Method == "GET" || r.Method == "HEAD") {
 		u := *r.URL
+		u.Scheme, u.Host, u.User = "", "", nil
 		u.Path += "/"
 		u.RawPath = ""
 		status = http.StatusPermanentRedirect
@@ -174,7 +302,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(ctx)
 	target := mapping.Target
 	publicPrefix := mapping.Prefix
-	if referredID != "" || (mapping.WebRoot && !strings.HasPrefix(r.URL.Path, mapping.Prefix+"/") && r.URL.Path != mapping.Prefix) {
+	if hostScoped || referredID != "" || (mapping.WebRoot && !strings.HasPrefix(r.URL.Path, mapping.Prefix+"/") && r.URL.Path != mapping.Prefix) {
 		publicPrefix = ""
 	}
 	suffix := strings.TrimPrefix(r.URL.Path, publicPrefix)
@@ -186,6 +314,10 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if path == "" {
 		path = "/"
 		rawPath = "/"
+	}
+	trace.start = time.Now()
+	if g.observer != nil {
+		r = r.WithContext(httptrace.WithClientTrace(r.Context(), trace.client()))
 	}
 	proxy := &httputil.ReverseProxy{
 		Transport: transport,
@@ -207,6 +339,13 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				pr.Out.Header.Set("X-Forwarded-Host", g.private.Host)
 				pr.Out.Header.Set("X-Forwarded-Proto", "https")
 			}
+			if hostScoped {
+				origin, _ := url.Parse(config.WebPublicOrigin(mapping.PublicHost, g.listen, g.private))
+				clientIP, _, _ := net.SplitHostPort(pr.In.RemoteAddr)
+				pr.Out.Header.Set("X-Forwarded-For", clientIP)
+				pr.Out.Header.Set("X-Forwarded-Host", origin.Host)
+				pr.Out.Header.Set("X-Forwarded-Proto", origin.Scheme)
+			}
 			if mapping.Type == "api" {
 				pr.Out.Header.Del("Cookie")
 				pr.Out.Header.Del("Authorization")
@@ -217,6 +356,25 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			status = resp.StatusCode
+			observation.Source = "upstream"
+			observation.Kind = "http"
+			if websocket && status == 101 {
+				observation.Kind = "websocket"
+			} else if strings.EqualFold(strings.TrimSpace(strings.Split(resp.Header.Get("Content-Type"), ";")[0]), "text/event-stream") {
+				observation.Kind = "sse"
+			}
+			if status >= 400 {
+				observation.Outcome = "failed"
+				observation.Stage = "response"
+				if status >= 500 {
+					observation.ErrorCode = "upstream_5xx"
+				} else {
+					observation.ErrorCode = "upstream_4xx"
+				}
+			}
+			if g.observer != nil {
+				g.observer.Update(id, serverID, observation)
+			}
 			// An unmatched URL may later become a model discovery input. Avoid
 			// caching the root application's HTML under that unrelated path.
 			if mapping.WebRoot && publicPrefix == "" && strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "text/html") {
@@ -238,6 +396,14 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				code = 413
 			} else if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
 				code = 504
+			}
+			observation.Source = "gateway"
+			observation.Outcome = "failed"
+			observation.ErrorCode, observation.Stage = trace.failure(err, clientContext)
+			if observation.ErrorCode == "client_canceled" {
+				observation.Outcome = "canceled"
+				status = 0
+				return
 			}
 			status = code
 			http.Error(w, http.StatusText(code), code)
