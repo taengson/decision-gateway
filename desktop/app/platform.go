@@ -6,11 +6,39 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
 	"time"
 )
+
+// GUI launches may not inherit the shell's Homebrew or user tool paths.
+func toolSearchPath(goos, current, home string) string {
+	if goos != "darwin" {
+		return current
+	}
+	parts := filepath.SplitList(current)
+	if current == "" {
+		parts = nil
+	}
+	for _, path := range []string{"/opt/homebrew/bin", "/usr/local/bin", filepath.Join(home, ".local", "bin")} {
+		if home == "" && path == filepath.Join(home, ".local", "bin") {
+			continue
+		}
+		found := false
+		for _, existing := range parts {
+			if existing == path {
+				found = true
+				break
+			}
+		}
+		if !found {
+			parts = append(parts, path)
+		}
+	}
+	return strings.Join(parts, string(os.PathListSeparator))
+}
 
 const (
 	containerRuntimeDocker   = "docker"
@@ -223,6 +251,13 @@ func diagnoseContainerRuntime(command runtimeCommand, lookPath func(string) (str
 		return result
 	}
 	result.CommandFound = true
+	if sel.Runtime == containerRuntimeDocker {
+		ctx, cancel := context.WithTimeout(context.Background(), runtimeProbeTimeout)
+		if out, err := command(ctx, sel.Runtime, "context", "show"); err == nil {
+			result.Context = strings.TrimSpace(string(out))
+		}
+		cancel()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), runtimeProbeTimeout)
 	defer cancel()
 	if _, err := command(ctx, sel.Runtime, "info"); err != nil {
@@ -234,11 +269,6 @@ func diagnoseContainerRuntime(command runtimeCommand, lookPath func(string) (str
 		return result
 	}
 	result.Connected = true
-	if sel.Runtime == containerRuntimeDocker {
-		if out, err := command(ctx, sel.Runtime, "context", "show"); err == nil {
-			result.Context = strings.TrimSpace(string(out))
-		}
-	}
 	if out, err := command(ctx, sel.Runtime, "info", "--format", containerMemoryTemplate(sel.Runtime)); err == nil {
 		result.MemoryBytes, result.MemoryKnown = parseContainerMemory(out)
 	}

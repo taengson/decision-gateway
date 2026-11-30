@@ -8,11 +8,36 @@ package keychain
 #include <stdlib.h>
 #include <string.h>
 
-static OSStatus store(const char *account, const char *value) {
-    return SecKeychainAddGenericPassword(NULL, 22, "local.decision-gateway", (UInt32)strlen(account), account, (UInt32)strlen(value), value, NULL);
+static CFMutableDictionaryRef query(const char *account) {
+    CFStringRef name = CFStringCreateWithCString(NULL, account, kCFStringEncodingUTF8);
+    if (!name) return NULL;
+    CFMutableDictionaryRef q = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    if (q) {
+        CFDictionarySetValue(q, kSecClass, kSecClassGenericPassword);
+        CFDictionarySetValue(q, kSecAttrService, CFSTR("local.decision-gateway"));
+        CFDictionarySetValue(q, kSecAttrAccount, name);
+    }
+    CFRelease(name);
+    return q;
 }
-static OSStatus fetch(const char *account, UInt32 *length, void **data) {
-    return SecKeychainFindGenericPassword(NULL, 22, "local.decision-gateway", (UInt32)strlen(account), account, length, data, NULL);
+static OSStatus store(const char *account, const char *value) {
+    CFMutableDictionaryRef q = query(account);
+    if (!q) return errSecAllocate;
+    CFDataRef data = CFDataCreate(NULL, (const UInt8 *)value, (CFIndex)strlen(value));
+    if (!data) { CFRelease(q); return errSecAllocate; }
+    CFDictionarySetValue(q, kSecValueData, data);
+    OSStatus status = SecItemAdd(q, NULL);
+    CFRelease(data); CFRelease(q);
+    return status;
+}
+static OSStatus fetch(const char *account, CFDataRef *data) {
+    CFMutableDictionaryRef q = query(account);
+    if (!q) return errSecAllocate;
+    CFDictionarySetValue(q, kSecReturnData, kCFBooleanTrue);
+    CFDictionarySetValue(q, kSecMatchLimit, kSecMatchLimitOne);
+    OSStatus status = SecItemCopyMatching(q, (CFTypeRef *)data);
+    CFRelease(q);
+    return status;
 }
 */
 import "C"
@@ -34,11 +59,10 @@ func Store(ref, value string) error {
 func Read(ref string) (string, error) {
 	a := C.CString(ref)
 	defer C.free(unsafe.Pointer(a))
-	var length C.UInt32
-	var data unsafe.Pointer
-	if C.fetch(a, &length, &data) != 0 {
+	var data C.CFDataRef
+	if C.fetch(a, &data) != 0 {
 		return "", errors.New("Keychain API 키를 읽지 못했습니다")
 	}
-	defer C.SecKeychainItemFreeContent(nil, data)
-	return C.GoStringN((*C.char)(data), C.int(length)), nil
+	defer C.CFRelease(C.CFTypeRef(data))
+	return C.GoStringN((*C.char)(unsafe.Pointer(C.CFDataGetBytePtr(data))), C.int(C.CFDataGetLength(data))), nil
 }

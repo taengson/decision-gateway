@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -84,6 +85,10 @@ func (s *Service) Stop(confirmed bool) error                    { return s.manag
 func (s *Service) Recover(confirmed bool) error                 { return s.manager.Recover(confirmed) }
 
 func main() {
+	home, _ := os.UserHomeDir()
+	if err := os.Setenv("PATH", toolSearchPath(runtime.GOOS, os.Getenv("PATH"), home)); err != nil {
+		log.Fatal(err)
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		log.Fatal(err)

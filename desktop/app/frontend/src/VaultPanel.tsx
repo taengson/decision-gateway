@@ -21,8 +21,8 @@ export function PasswordInput({label,...props}:InputHTMLAttributes<HTMLInputElem
   </div></div>;
 }
 
-type Props = {revision:number; disabled:boolean; onSessionChange:(unlocked:boolean)=>void; onReset:()=>Promise<void>};
-export function VaultPanel({revision,disabled,onSessionChange,onReset}:Props) {
+type Props = {revision:number; disabled:boolean; onSessionChange:(unlocked:boolean)=>void; onReset:()=>Promise<void>; compact?:boolean; onManage?:()=>void};
+export function VaultPanel({revision,disabled,onSessionChange,onReset,compact=false,onManage}:Props) {
   const [vault,setVault] = useState<VaultState|null>(null);
   const [password,setPassword] = useState(''), [next,setNext] = useState(''), [repeat,setRepeat] = useState('');
   const [changing,setChanging] = useState(false), [resetting,setResetting] = useState(false), [confirmation,setConfirmation] = useState('');
@@ -38,6 +38,11 @@ export function VaultPanel({revision,disabled,onSessionChange,onReset}:Props) {
   };
   const wait = vault ? Math.max(0,Math.ceil((Date.parse(vault.retry_at)-now)/1000)) : 0;
   const blocked = disabled || pending;
+  if(compact) return <div className="vault-panel" aria-labelledby="overview-vault-title">
+    <div className="vault-heading"><div><h3 id="overview-vault-title">API 키 보관함</h3><p>{!vault ? '보관함 상태 확인 중' : !vault.exists ? '아직 보관함이 없습니다. API 키가 필요한 경우 보관함을 만드세요.' : vault.unlocked ? '잠금 해제됨 · API 키를 사용하는 설정으로 시작할 수 있습니다.' : '잠김 · 저장된 API 키를 사용하는 설정을 시작하거나 재시작하려면 잠금을 해제하세요.'}</p></div><button type="button" className="button-secondary" onClick={onManage}>보관함 관리</button></div>
+    {error && <p role="alert" className="error">{error}</p>}{notice && <p role="status">{notice}</p>}
+    {vault?.exists && !vault.unlocked && <><form onSubmit={e=>{e.preventDefault();if(wait>0)return;void action(()=>call('UnlockVault',password),'보관함 잠금을 해제했습니다.');}}><div className="vault-fields"><PasswordInput label="보관함 비밀번호" autoComplete="current-password" maxLength={1024} required disabled={blocked || wait>0} value={password} onChange={e=>setPassword(e.target.value)}/><button type="submit" disabled={blocked || wait>0}>잠금 해제</button></div></form>{vault.failures>0 && <p role="status">연속 실패 {vault.failures >= 10 ? '10회 이상' : `${vault.failures}회`}{wait>0 ? ` · ${wait}초 후 다시 입력할 수 있습니다.` : ' · 다시 입력할 수 있습니다.'} 자동으로 삭제되지 않습니다.</p>}{vault.reset_allowed && <p>비밀번호를 잊으셨다면 보관함 관리에서 초기화할 수 있습니다.</p>}</>}
+  </div>;
   return <div className="vault-panel" aria-labelledby="vault-title">
     <div className="vault-heading"><div><h3 id="vault-title">보관함 잠금 관리</h3><p>{vault ? !vault.exists ? '새 비밀번호로 암호화 보관함을 만드세요.' : vault.unlocked ? '잠금 해제됨 · 직접 잠그거나 앱을 종료할 때까지 사용할 수 있습니다.' : '잠김 · API 키를 사용하려면 비밀번호를 입력하세요.' : '보관함 상태 확인 중'}</p></div>
       {vault?.unlocked && <button className="button-secondary" disabled={blocked} onClick={()=>void action(async()=>{await call('LockVault');setChanging(false);},'보관함을 잠갔습니다. 실행 중인 Gateway는 계속 동작합니다. 다시 시작하려면 잠금을 해제하세요.')}>보관함 잠금</button>}

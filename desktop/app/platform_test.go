@@ -50,6 +50,16 @@ func (f *fakeCommand) run(ctx context.Context, name string, args ...string) ([]b
 	return []byte(f.outputs[key]), nil
 }
 
+func TestToolSearchPath(t *testing.T) {
+	got := toolSearchPath("darwin", "/usr/bin:/opt/homebrew/bin", "/Users/example")
+	if got != "/usr/bin:/opt/homebrew/bin:/usr/local/bin:/Users/example/.local/bin" {
+		t.Fatalf("unexpected macOS tool path: %q", got)
+	}
+	if got := toolSearchPath("linux", "/usr/bin", "/home/example"); got != "/usr/bin" {
+		t.Fatalf("Linux path changed: %q", got)
+	}
+}
+
 func TestPlatformScriptsDir(t *testing.T) {
 	for goos, want := range map[string]string{"darwin": "macos", "linux": "linux"} {
 		got, err := platformScriptsDir(goos)
@@ -240,6 +250,13 @@ func TestDiagnoseContainerRuntime(t *testing.T) {
 		got := diagnoseContainerRuntime(command.run, allRuntimes, runtimeSelection{Runtime: "docker", Source: runtimeSourceEnvironment})
 		if !got.Connected || !got.MemoryKnown || got.MemoryBytes != 10737418240 || got.Context != "colima" {
 			t.Fatalf("%+v", got)
+		}
+	})
+	t.Run("docker context is available while daemon is stopped", func(t *testing.T) {
+		command := &fakeCommand{outputs: map[string]string{"docker context show": "colima\n"}, fail: map[string]bool{"docker info": true}}
+		got := diagnoseContainerRuntime(command.run, allRuntimes, runtimeSelection{Runtime: "docker", Source: runtimeSourceAuto})
+		if got.Connected || got.Context != "colima" {
+			t.Fatalf("stopped Docker must retain selected context: %+v", got)
 		}
 	})
 	t.Run("podman uses host template", func(t *testing.T) {
