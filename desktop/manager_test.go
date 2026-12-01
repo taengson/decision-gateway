@@ -522,3 +522,15 @@ func TestStartReportsPortInUse(t *testing.T) {
 		t.Fatalf("state: %v", manager.Status().State)
 	}
 }
+
+func TestImportLegacyAccessMetadata(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.json")
+	data := `{"listen":"192.168.1.2:4040","private":{"http":true,"access_policy_ref":"0123456789abcdef0123456789abcdef","public_origin":"http://192.168.1.2:4040","cert_file":"","key_file":"","client_cidrs":[]},"mappings":[]}`
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Import(path, "")
+	if err != nil || c.Private == nil || !c.Private.LegacyHTTP || c.Private.AccessPolicyRef == "" {
+		t.Fatal(c, err)
+	}
+}

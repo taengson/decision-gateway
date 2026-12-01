@@ -15,6 +15,7 @@ var ErrInvalid = errors.New("invalid configuration")
 
 // Config preserves the complete set of fields supported by the CLI.
 type Config struct {
+	LANHTTP  bool      `json:"lan_http,omitempty"`
 	Listen   string    `json:"listen,omitempty"`
 	Mappings []Mapping `json:"mappings"`
 	Private  *Private  `json:"private,omitempty"`
@@ -26,6 +27,7 @@ type Decision struct {
 	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
 }
 type Mapping struct {
+	LANWebPort     int    `json:"lan_web_port,omitempty"`
 	PublicHost     string `json:"public_host,omitempty"`
 	EntryPath      string `json:"entry_path,omitempty"`
 	Prefix         string `json:"prefix"`
@@ -39,10 +41,12 @@ type Mapping struct {
 	APIKeyVaultRef string `json:"api_key_vault_ref,omitempty"`
 }
 type Private struct {
-	PublicOrigin string   `json:"public_origin"`
-	CertFile     string   `json:"cert_file"`
-	KeyFile      string   `json:"key_file"`
-	ClientCIDRs  []string `json:"client_cidrs"`
+	LegacyHTTP      bool     `json:"http,omitempty"`
+	AccessPolicyRef string   `json:"access_policy_ref,omitempty"`
+	PublicOrigin    string   `json:"public_origin"`
+	CertFile        string   `json:"cert_file"`
+	KeyFile         string   `json:"key_file"`
+	ClientCIDRs     []string `json:"client_cidrs"`
 }
 
 func NewConfig() Config { return Config{Listen: "127.0.0.1:4040", Mappings: []Mapping{}} }

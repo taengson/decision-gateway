@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"math"
+	"net/netip"
 	"sort"
 	"sync"
 	"time"
@@ -14,6 +15,7 @@ const detailLimit = 5000
 const bucketLimit = 20000
 
 type MonitorQuery struct {
+	Client  string `json:"client"`
 	Error   string `json:"error"`
 	Minute  int64  `json:"minute"`
 	Minutes int    `json:"minutes"`
@@ -73,8 +75,8 @@ func (h monitorHistogram) percentile(p float64) *float64 {
 }
 
 type monitorKey struct {
-	Minute                                int64
-	Service, Prefix, Kind, Outcome, Error string
+	Minute                                        int64
+	Service, Prefix, Kind, Outcome, Error, Client string
 }
 type monitorBucket struct {
 	Incoming, Ended, Known, Errors4, Errors5 uint64
@@ -119,6 +121,11 @@ type MonitorError struct {
 	Code  string `json:"code"`
 	Count uint64 `json:"count"`
 }
+type MonitorClient struct {
+	IP string `json:"ip"`
+	MonitorMetric
+	Last *time.Time `json:"last"`
+}
 type MonitorView struct {
 	Until          time.Time        `json:"until"`
 	Observed       bool             `json:"observed"`
@@ -133,6 +140,7 @@ type MonitorView struct {
 	Metrics        MonitorMetric    `json:"metrics"`
 	Catalog        []monitorService `json:"catalog"`
 	Services       []MonitorService `json:"services"`
+	Clients        []MonitorClient  `json:"clients"`
 	Points         []MonitorPoint   `json:"points"`
 	Errors         []MonitorError   `json:"errors"`
 	Records        []MonitorRecord  `json:"records"`
@@ -226,7 +234,13 @@ func (m *requestMonitor) snapshot(e Event) {
 	m.trim(e.Time)
 }
 func keyFor(r MonitorRecord, t time.Time) monitorKey {
-	return monitorKey{Minute: t.Unix() / 60, Service: r.ServerID, Prefix: r.Prefix, Kind: r.Kind, Outcome: r.Outcome, Error: r.ErrorCode}
+	return monitorKey{Minute: t.Unix() / 60, Service: r.ServerID, Prefix: r.Prefix, Kind: r.Kind, Outcome: r.Outcome, Error: r.ErrorCode, Client: r.ClientIP}
+}
+func clientKey(ip string) string {
+	if ip == "" {
+		return "unknown"
+	}
+	return ip
 }
 func (m *requestMonitor) incoming(r MonitorRecord, delta int) {
 	k := keyFor(r, r.Started)
@@ -238,7 +252,11 @@ func (m *requestMonitor) incoming(r MonitorRecord, delta int) {
 	} else if b.Incoming > 0 {
 		b.Incoming--
 	}
-	m.buckets[k] = b
+	if b.Incoming == 0 && b.Ended == 0 {
+		delete(m.buckets, k)
+	} else {
+		m.buckets[k] = b
+	}
 }
 func (m *requestMonitor) observe(e Event, v *version, services map[string]monitorService) {
 	m.mu.Lock()
@@ -411,7 +429,7 @@ func (m *requestMonitor) query(q MonitorQuery, now time.Time) MonitorView {
 			until = now
 		}
 	}
-	result := MonitorView{Now: now, Until: until, Since: since, Running: m.running, Supported: m.supported, Dropped: m.dropped, CurrentActive: m.currentActive, Records: []MonitorRecord{}, Services: []MonitorService{}, Points: []MonitorPoint{}, Errors: []MonitorError{}, DetailLimited: m.detailLimited}
+	result := MonitorView{Now: now, Until: until, Since: since, Running: m.running, Supported: m.supported, Dropped: m.dropped, CurrentActive: m.currentActive, Records: []MonitorRecord{}, Services: []MonitorService{}, Clients: []MonitorClient{}, Points: []MonitorPoint{}, Errors: []MonitorError{}, DetailLimited: m.detailLimited}
 	if !m.started.IsZero() {
 		t := m.started
 		result.CollectedSince = &t
@@ -446,8 +464,28 @@ func (m *requestMonitor) query(q MonitorQuery, now time.Time) MonitorView {
 		points[minute] = &MonitorPoint{Time: t, Observed: m.observed[minute] && !m.gaps[minute]}
 	}
 	errorCounts := map[string]uint64{}
+	clients := map[string]*MonitorClient{}
 	for k, b := range m.buckets {
+		if b.Incoming == 0 && b.Ended == 0 {
+			continue
+		}
 		if (q.Error != "" && k.Outcome != "" && q.Error != k.Error) || k.Minute < since.Unix()/60 || !time.Unix(k.Minute*60, 0).Before(until) || (q.Service != "" && q.Service != k.Service) || (q.Kind != "" && q.Kind != k.Kind) || (k.Outcome != "" && q.Outcome != "" && q.Outcome != k.Outcome) {
+			continue
+		}
+		key := clientKey(k.Client)
+		client := clients[key]
+		if client == nil {
+			client = &MonitorClient{IP: key}
+			clients[key] = client
+		}
+		client.add(b)
+		if b.Ended+b.Incoming > 0 {
+			t := time.Unix(k.Minute*60, 0).UTC()
+			if client.Last == nil || client.Last.Before(t) {
+				client.Last = &t
+			}
+		}
+		if q.Client != "" && q.Client != key {
 			continue
 		}
 		result.Metrics.add(b)
@@ -474,12 +512,28 @@ func (m *requestMonitor) query(q MonitorQuery, now time.Time) MonitorView {
 	// requests only. Current in-flight counts are always explicitly current.
 	for _, r := range m.active {
 		if (q.Service == "" || q.Service == r.ServerID) && (q.Kind == "" || q.Kind == r.Kind) {
+			if client := clients[clientKey(r.ClientIP)]; client != nil {
+				client.Active++
+			}
+			if q.Client != "" && q.Client != clientKey(r.ClientIP) {
+				continue
+			}
 			result.Metrics.Active++
 			if s := services[r.ServerID]; s != nil {
 				s.Active++
 			}
 		}
 	}
+	for _, client := range clients {
+		client.finish()
+		result.Clients = append(result.Clients, *client)
+	}
+	sort.Slice(result.Clients, func(i, j int) bool {
+		if result.Clients[i].Ended != result.Clients[j].Ended {
+			return result.Clients[i].Ended > result.Clients[j].Ended
+		}
+		return result.Clients[i].IP < result.Clients[j].IP
+	})
 	for _, s := range services {
 		s.finish()
 		result.Services = append(result.Services, *s)
@@ -504,7 +558,7 @@ func (m *requestMonitor) query(q MonitorQuery, now time.Time) MonitorView {
 	}
 	for i := len(m.details) - 1; i >= 0; i-- {
 		r := m.details[i]
-		if (q.Error != "" && q.Error != r.ErrorCode) || r.Time.Before(since) || !r.Time.Before(until) || !matches(q, r.ServerID, r.Kind, r.Outcome) {
+		if (q.Error != "" && q.Error != r.ErrorCode) || (q.Client != "" && q.Client != clientKey(r.ClientIP)) || r.Time.Before(since) || !r.Time.Before(until) || !matches(q, r.ServerID, r.Kind, r.Outcome) {
 			continue
 		}
 		if result.DetailCount >= q.Offset && len(result.Records) < 50 {
@@ -524,6 +578,12 @@ func (m *requestMonitor) query(q MonitorQuery, now time.Time) MonitorView {
 	return result
 }
 func validObservation(e Event) bool {
+	if e.ClientIP != "" {
+		ip, err := netip.ParseAddr(e.ClientIP)
+		if err != nil || ip.Zone() != "" || ip.Unmap().String() != e.ClientIP {
+			return false
+		}
+	}
 	if len(e.RequestID) != 32 || !isHex(e.RequestID) || (e.ServerID != "-" && (len(e.ServerID) != 64 || !isHex(e.ServerID))) || e.Time.IsZero() || e.Started.IsZero() || e.Duration < 0 || e.Status < 0 || e.Status > 599 || e.Time.Before(e.Started) {
 		return false
 	}

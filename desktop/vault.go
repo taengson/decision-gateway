@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -265,6 +266,17 @@ func (m *Manager) unlockVault(password string) error {
 		return errors.New("손상된 보관함 내용")
 	}
 	for ref, value := range keys {
+		if strings.HasPrefix(ref, "access:") && len(ref) == 39 && isHex(strings.TrimPrefix(ref, "access:")) {
+			var entries []struct {
+				Name    string `json:"name"`
+				Address string `json:"address"`
+				Mask    string `json:"mask,omitempty"`
+				Enabled bool   `json:"enabled"`
+			}
+			if json.Unmarshal([]byte(value), &entries) == nil && len(entries) <= 256 {
+				continue
+			}
+		}
 		normalized, e := apikey.Normalize(value)
 		if len(ref) != 32 || !isHex(ref) || e != nil || normalized != value {
 			clear(key)

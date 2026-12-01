@@ -460,3 +460,66 @@ func TestTargetIssuesDoNotRequireVault(t *testing.T) {
 		t.Fatalf("vault error masked invalid target: %v", err)
 	}
 }
+
+func TestLegacyAccessDataPreservedOnUnlock(t *testing.T) {
+	m := vaultManager(t)
+	if err := m.CreateVault(testPassword); err != nil {
+		t.Fatal(err)
+	}
+	key, err := m.StoreVaultKey(testSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := "access:0123456789abcdef0123456789abcdef"
+	m.vault.keys[ref] = `[{"name":"office","address":"192.168.1.0/24","enabled":true}]`
+	if err = m.writeVault(m.vault); err != nil {
+		t.Fatal(err)
+	}
+	m.LockVault()
+	if err = m.UnlockVault(testPassword); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := m.readVaultKey(key); err != nil || got != testSecret {
+		t.Fatal("API key lost", err)
+	}
+	if _, ok := m.vault.keys[ref]; !ok {
+		t.Fatal("access policy lost")
+	}
+}
+
+func TestLegacyAccessSettingProvidesMigrationGuidance(t *testing.T) {
+	m := vaultManager(t)
+	c := config("127.0.0.1:4040")
+	c.Private = &Private{LegacyHTTP: true, AccessPolicyRef: "0123456789abcdef0123456789abcdef", PublicOrigin: "http://127.0.0.1:4040"}
+	v, err := m.writeVersion(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = m.verifyVersion(v); err == nil || !strings.Contains(err.Error(), "접속 허용 목록") {
+		t.Fatalf("missing guidance: %v", err)
+	}
+}
+
+func TestConvertedLANConfigurationStartsWithVaultKey(t *testing.T) {
+	m, err := OpenAt(binary(t), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Shutdown(true)
+	if err = m.CreateVault(testPassword); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := m.StoreVaultKey(testSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := freePort(t)
+	c := Config{Listen: addr, LANHTTP: true, Mappings: []Mapping{{Prefix: "/api", Type: "api", TargetURL: "https://api.example.com", APIKeyVaultRef: ref}}}
+	if err = m.Apply(c, true); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := m.Saved()
+	if err != nil || !saved.LANHTTP || saved.Mappings[0].APIKeyVaultRef != ref {
+		t.Fatal(saved, err)
+	}
+}

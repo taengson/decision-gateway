@@ -25,6 +25,7 @@ func observedRequest(t *testing.T, target, path string) (events.Event, string) {
 	request, _ := http.NewRequest("POST", server.URL+path, strings.NewReader("PRIVATE_BODY_MARKER"))
 	request.Header.Set("Authorization", "Bearer PRIVATE_KEY_MARKER")
 	request.Header.Set("Cookie", "PRIVATE_COOKIE_MARKER")
+	request.Header.Set("X-Forwarded-For", "203.0.113.123")
 	resp, err := http.DefaultClient.Do(request)
 	if err == nil {
 		_, _ = io.Copy(io.Discard, resp.Body)
@@ -63,13 +64,16 @@ func TestMonitoringStatusAndPrivacy(t *testing.T) {
 			}))
 			defer upstream.Close()
 			e, wire := observedRequest(t, upstream.URL, "/api/PRIVATE_PATH_MARKER?PRIVATE_QUERY_MARKER=1")
+			if e.ClientIP != "127.0.0.1" {
+				t.Fatalf("wrong peer IP: %q", e.ClientIP)
+			}
 			if e.Status != tc.status || e.Kind != tc.kind || e.Source != "upstream" || e.Connect == nil || e.TTFB == nil || e.TLS != nil {
 				t.Fatalf("invalid measurements: %+v", e)
 			}
 			if tc.status == 504 && (e.ErrorCode != "upstream_5xx" || e.Outcome != "failed") {
 				t.Fatalf("upstream timeout mislabeled: %+v", e)
 			}
-			for _, secret := range []string{"PRIVATE_", upstream.URL, "127.0.0.1"} {
+			for _, secret := range []string{"PRIVATE_", upstream.URL, "203.0.113.123"} {
 				if strings.Contains(wire, secret) {
 					t.Fatalf("telemetry contains private data: %s", secret)
 				}

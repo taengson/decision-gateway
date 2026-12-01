@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -151,10 +152,34 @@ func main() {
 		log.Printf("server stopped: %v", err)
 		os.Exit(1)
 	}
+	listeners := []net.Listener{listener}
+	listenHost, _, _ := net.SplitHostPort(c.Listen)
+	for _, mapping := range c.Mappings {
+		if mapping.LANWebPort == 0 || (mapping.Active != nil && !*mapping.Active) {
+			continue
+		}
+		l, listenErr := net.Listen("tcp", net.JoinHostPort(listenHost, strconv.Itoa(mapping.LANWebPort)))
+		if listenErr != nil {
+			for _, opened := range listeners {
+				_ = opened.Close()
+			}
+			if reporter != nil {
+				code := "listen_failed"
+				if errors.Is(listenErr, syscall.EADDRINUSE) {
+					code = "listen_in_use"
+				}
+				reporter.Lifecycle("failed", code)
+				reporter.Flush()
+			}
+			log.Printf("service listener port %d failed: %v", mapping.LANWebPort, listenErr)
+			os.Exit(1)
+		}
+		listeners = append(listeners, l)
+	}
 	if reporter != nil {
 		reporter.Lifecycle("ready", "")
 	}
-	if err := serveListener(ctx, s, listener, c.Private != nil); err != nil {
+	if err := serveListeners(ctx, s, listeners, c.Private != nil); err != nil {
 		if reporter != nil {
 			reporter.Lifecycle("failed", "server_failed")
 			reporter.Flush()
@@ -166,6 +191,39 @@ func main() {
 		reporter.Lifecycle("stopped", "")
 		reporter.Flush()
 	}
+}
+
+func serveListeners(ctx context.Context, s *http.Server, listeners []net.Listener, useTLS bool) error {
+	if len(listeners) == 1 {
+		return serveListener(ctx, s, listeners[0], useTLS)
+	}
+	done := make(chan error, len(listeners))
+	for _, listener := range listeners {
+		go func(l net.Listener) {
+			if useTLS {
+				done <- s.ServeTLS(l, "", "")
+			} else {
+				done <- s.Serve(l)
+			}
+		}(listener)
+	}
+	var cause error
+	select {
+	case cause = <-done:
+		if errors.Is(cause, http.ErrServerClosed) {
+			cause = nil
+		}
+	case <-ctx.Done():
+	}
+	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := s.Shutdown(shutdown); err != nil {
+		_ = s.Close()
+		if cause == nil {
+			cause = err
+		}
+	}
+	return cause
 }
 
 func serve(ctx context.Context, s *http.Server, useTLS bool) error {

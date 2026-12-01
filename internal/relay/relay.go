@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,6 +24,7 @@ import (
 type Gateway struct {
 	listen        string
 	hostMappings  map[string]int
+	portMappings  map[int]int
 	mappings      []config.Mapping
 	transport     *http.Transport
 	apiTransport  *http.Transport
@@ -44,12 +47,16 @@ func New(c *config.Config) *Gateway {
 	t.DisableKeepAlives = true
 	apiTransport.DisableKeepAlives = true
 	hosts := map[string]int{}
+	ports := map[int]int{}
 	for i, m := range c.Mappings {
 		if m.PublicHost != "" {
 			hosts[config.CanonicalHost(m.PublicHost)] = i
 		}
+		if m.LANWebPort != 0 && (m.Active == nil || *m.Active) {
+			ports[m.LANWebPort] = i
+		}
 	}
-	return &Gateway{listen: c.Listen, hostMappings: hosts, mappings: append([]config.Mapping(nil), c.Mappings...), transport: t, apiTransport: apiTransport, slots: make(chan struct{}, 16), private: c.Private, decision: c.Decision, decisionSlots: make(chan struct{}, 2)}
+	return &Gateway{listen: c.Listen, hostMappings: hosts, portMappings: ports, mappings: append([]config.Mapping(nil), c.Mappings...), transport: t, apiTransport: apiTransport, slots: make(chan struct{}, 16), private: c.Private, decision: c.Decision, decisionSlots: make(chan struct{}, 2)}
 }
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -64,9 +71,31 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	serverID := "-"
 	status := 200
 	hostIndex, hostScoped := g.hostMappings[config.RequestHostname(r.Host)]
+	portScoped := false
+	if addr, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
+		if _, port, err := net.SplitHostPort(addr.String()); err == nil {
+			if p, err := strconv.Atoi(port); err == nil {
+				if index, found := g.portMappings[p]; found {
+					hostIndex, hostScoped, portScoped = index, true, true
+				}
+			}
+		}
+	}
+	if portScoped {
+		listenHost, _, _ := net.SplitHostPort(g.listen)
+		if config.RequestHostname(r.Host) != config.CanonicalHost(listenHost) {
+			http.Error(w, "unknown gateway host", http.StatusMisdirectedRequest)
+			return
+		}
+	}
 	diagnosticRequest := hostScoped && r.URL.Path == "/__gateway/host-check" && (r.Method == "GET" || r.Method == "HEAD")
 	clientContext := r.Context()
 	observation := events.Telemetry{Method: normalizedMethod(r.Method), Kind: "pending", Started: start.UTC(), Source: "gateway"}
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		if ip, err := netip.ParseAddr(host); err == nil {
+			observation.ClientIP = ip.WithZone("").Unmap().String()
+		}
+	}
 	trace := &requestTrace{}
 	if g.observer != nil && !diagnosticRequest {
 		g.observer.Start(id, observation)
@@ -207,7 +236,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		scoped.WebRoot = true
 		mapping = &scoped
 		referredID = ""
-	} else if mapping.PublicHost != "" {
+	} else if mapping.PublicHost != "" || mapping.LANWebPort != 0 {
 		if r.Method != "GET" && r.Method != "HEAD" {
 			fail(http.StatusConflict, "use the service-specific gateway address")
 			return
@@ -228,7 +257,12 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		u.Path, u.RawPath = suffix, rawSuffix
 		status = http.StatusTemporaryRedirect
-		http.Redirect(w, r, config.WebPublicOrigin(mapping.PublicHost, g.listen, g.private)+u.String(), status)
+		origin := config.WebPublicOrigin(mapping.PublicHost, g.listen, g.private)
+		if mapping.LANWebPort != 0 {
+			host, _, _ := net.SplitHostPort(g.listen)
+			origin = "http://" + net.JoinHostPort(host, strconv.Itoa(mapping.LANWebPort))
+		}
+		http.Redirect(w, r, origin+u.String(), status)
 		return
 	}
 	if g.observer != nil {
@@ -341,6 +375,10 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			if hostScoped {
 				origin, _ := url.Parse(config.WebPublicOrigin(mapping.PublicHost, g.listen, g.private))
+				if portScoped {
+					host, _, _ := net.SplitHostPort(g.listen)
+					origin = &url.URL{Scheme: "http", Host: net.JoinHostPort(host, strconv.Itoa(mapping.LANWebPort))}
+				}
 				clientIP, _, _ := net.SplitHostPort(pr.In.RemoteAddr)
 				pr.Out.Header.Set("X-Forwarded-For", clientIP)
 				pr.Out.Header.Set("X-Forwarded-Host", origin.Host)

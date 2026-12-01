@@ -71,11 +71,17 @@ func (s *Service) CheckWebHost(in WebHostCheckInput) WebHostCheckResult {
 		result.Message = "이 PC에서 호스트명을 해석하지 못했습니다. 로컬 hosts 또는 클라이언트 DNS 설정이 필요합니다."
 		return result
 	}
+	listenIP := net.ParseIP(loopback)
+	if h, _, e := net.SplitHostPort(in.Listen); e == nil {
+		if ip := net.ParseIP(h); ip != nil && !ip.IsUnspecified() {
+			listenIP = ip
+		}
+	}
 	if !in.HTTPS {
 		for _, ip := range ips {
-			if !ip.IP.IsLoopback() {
+			if !ip.IP.Equal(listenIP) {
 				result.State = "address_mismatch"
-				result.Message = "HTTP Gateway 전용 호스트는 이 PC의 루프백 주소로 해석되어야 합니다."
+				result.Message = "전용 호스트가 Gateway 수신 IP로 해석되지 않습니다. DNS와 수신 주소를 확인하세요."
 				return result
 			}
 		}
@@ -87,7 +93,7 @@ func (s *Service) CheckWebHost(in WebHostCheckInput) WebHostCheckResult {
 			return err
 		}
 		h, _, _ := net.SplitHostPort(address)
-		if !in.HTTPS && !net.ParseIP(h).IsLoopback() {
+		if !in.HTTPS && !net.ParseIP(h).Equal(listenIP) {
 			return errors.New("gateway address mismatch")
 		}
 		return nil

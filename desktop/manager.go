@@ -625,6 +625,9 @@ func (m *Manager) verifyVersion(v *version) error {
 	if e != nil {
 		return e
 	}
+	if c.Private != nil && c.Private.AccessPolicyRef != "" {
+		return errors.New("이전 접속 허용 목록은 현재 버전에서 적용할 수 없습니다. 화면에서 HTTP 전환을 선택하고 설정을 저장하세요")
+	}
 	fp, e := fingerprintsWithReader(c, m.readVaultKey)
 	if e != nil {
 		return e

@@ -31,6 +31,11 @@ func TestLocalWebHostCheckUsesMappingIdentity(t *testing.T) {
 	if result.State != "ready" {
 		t.Fatal(result)
 	}
+	input.Listen = "192.168.10.10:" + u.Port()
+	if result = service.CheckWebHost(input); result.State != "address_mismatch" {
+		t.Fatal("localhost cannot reach a gateway bound to a LAN address", result)
+	}
+	input.Listen = "127.0.0.1:" + u.Port()
 	input.EntryPath = "/changed"
 	if result = service.CheckWebHost(input); result.State != "not_applied" {
 		t.Fatal("stale configuration was treated as applied", result)

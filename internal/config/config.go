@@ -23,6 +23,7 @@ import (
 )
 
 type Mapping struct {
+	LANWebPort     int      `json:"lan_web_port,omitempty"`
 	PublicHost     string   `json:"public_host,omitempty"`
 	EntryPath      string   `json:"entry_path,omitempty"`
 	Prefix         string   `json:"prefix"`
@@ -40,6 +41,7 @@ type Mapping struct {
 }
 
 type Config struct {
+	LANHTTP  bool      `json:"lan_http,omitempty"`
 	Listen   string    `json:"listen,omitempty"`
 	Mappings []Mapping `json:"mappings"`
 	Private  *Private  `json:"private,omitempty"`
@@ -103,8 +105,11 @@ func load(path string, secrets map[string]string, resolve bool) (*Config, error)
 	}
 	host, port, err := net.SplitHostPort(c.Listen)
 	ip := net.ParseIP(host)
-	if err != nil || ip == nil || ip.IsUnspecified() || ip.IsMulticast() || (c.Private == nil && !ip.IsLoopback()) {
+	if err != nil || ip == nil || ip.IsUnspecified() || ip.IsMulticast() || (c.Private == nil && !ip.IsLoopback() && !(c.LANHTTP && ip.IsPrivate())) {
 		return nil, errors.New("invalid or unauthorized listen address")
+	}
+	if c.LANHTTP && (c.Private != nil || (!ip.IsPrivate() && !ip.IsLoopback())) {
+		return nil, errors.New("invalid LAN HTTP configuration")
 	}
 	p, err := strconv.Atoi(port)
 	if err != nil || p < 1 || p > 65535 {
@@ -145,6 +150,16 @@ func load(path string, secrets map[string]string, resolve bool) (*Config, error)
 		}
 		if m.Type != "web" && m.Type != "api" {
 			return nil, errors.New("invalid mapping type")
+		}
+		if m.LANWebPort != 0 {
+			if !c.LANHTTP || c.Private != nil || m.Type != "web" || m.LANWebPort < 1 || m.LANWebPort > 65535 || m.LANWebPort == p {
+				return nil, errors.New("invalid LAN web port")
+			}
+			for j := 0; j < i; j++ {
+				if c.Mappings[j].LANWebPort == m.LANWebPort {
+					return nil, errors.New("duplicate LAN web port")
+				}
+			}
 		}
 		if err := ValidateWebHost(m.PublicHost, m.Type); err != nil {
 			return nil, err

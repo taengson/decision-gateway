@@ -227,3 +227,20 @@ section{padding:22px 26px;border-radius:12px}
 .web-host-address code {color:#4a735a;overflow-wrap:anywhere;flex:1;}
 .host-check-message {padding:10px 12px;background:#faf5eb;border:1px solid #e9ddc6;border-radius:6px;font-size:12px;line-height:1.7;color:#90733e;}
 .host-check-message.ready {background:#edf6f0;border-color:#cfe2d5;color:#3c7855;}
+.service-port {display:flex;align-items:end;gap:18px;flex-wrap:wrap;margin:12px 0;padding:11px 14px;border:1px solid #dce8e0;border-radius:8px;background:#f5f9f6;}
+.mapping-card .service-port label {flex:0 0 140px;margin:0;}
+.service-port-address {display:grid;gap:5px;flex:1;min-width:200px;padding-bottom:5px;font-size:12px;color:#72867a;}
+.service-port-address code {color:#3f6c55;overflow-wrap:anywhere;}
+.service-port .text-button {margin-bottom:5px;white-space:nowrap;}
+.service-port .mapping-field-error {flex-basis:100%;margin:0;}
+.web-advanced {margin:12px 0;border:1px solid #e1e9e3;border-radius:8px;background:#fff;}
+.web-advanced>summary {display:flex;align-items:center;gap:10px;padding:12px 14px;color:#3f5c4e;font-size:12px;font-weight:700;cursor:pointer;list-style:none;}
+.web-advanced>summary::-webkit-details-marker {display:none;}
+.web-advanced>summary::before {content:'▸';font-size:12px;color:#6e8979;}
+.web-advanced[open]>summary::before {content:'▾';}
+.web-advanced-summary {margin-left:auto;font-size:11px;font-weight:400;color:#87978c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.web-advanced-content {display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:0 14px 14px;}
+.web-advanced-content .web-host-settings {grid-column:1 / -1;margin:0;padding:12px;}
+.web-advanced-content .web-entry-settings,.web-advanced-content .web-root-setting {max-width:none;margin:0;padding:12px;border:1px solid #e2ebe5;background:#f9fbf9;}
+.web-advanced-content .web-entry-settings label,.web-advanced-content .web-root-setting label {margin:0 0 8px;}
+@media(max-width:650px) {.service-port-address {min-width:140px;}.web-advanced-content {grid-template-columns:1fr;}.web-advanced-content .web-host-settings {grid-column:auto;}.web-advanced-summary {max-width:45%;}}

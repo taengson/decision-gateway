@@ -10,8 +10,10 @@ import (
 	"time"
 )
 
-// Telemetry contains only normalized, content-free v2 observations.
+// Telemetry contains normalized v2 observations, including the directly
+// connected peer IP; request content and credentials are never included.
 type Telemetry struct {
+	ClientIP  string    `json:"client_ip,omitempty"`
 	Sequence  uint64    `json:"event_seq,omitempty"`
 	Method    string    `json:"method,omitempty"`
 	Kind      string    `json:"kind,omitempty"`

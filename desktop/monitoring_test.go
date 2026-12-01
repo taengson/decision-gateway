@@ -60,6 +60,48 @@ func TestMonitorAggregationFiltersAndStreams(t *testing.T) {
 		}
 	}
 }
+
+func TestMonitorClientAggregationAndFiltering(t *testing.T) {
+	m := newRequestMonitor()
+	now := time.Now().UTC()
+	m.begin(strings.Repeat("a", 32), nil, nil, 2, now)
+	for i, ip := range []string{"192.168.1.10", "192.168.1.11", "192.168.1.10", ""} {
+		e := observation(strings.Repeat(string(rune('a'+i)), 32), "request_start", now)
+		e.ClientIP = ip
+		m.observe(e, nil, nil)
+		if i == 2 {
+			continue
+		}
+		e.Type = "request_end"
+		e.Time = now.Add(time.Millisecond)
+		e.Status = 200
+		e.Outcome = "completed"
+		if i == 1 {
+			e.Status = 503
+			e.Outcome = "failed"
+			e.ErrorCode = "upstream_5xx"
+		}
+		m.observe(e, nil, nil)
+	}
+	v := m.query(MonitorQuery{Client: "192.168.1.10"}, now.Add(time.Second))
+	if v.Metrics.Incoming != 2 || v.Metrics.Ended != 1 || v.Metrics.Active != 1 || v.DetailCount != 1 || v.Records[0].ClientIP != "192.168.1.10" || len(v.Clients) != 3 {
+		t.Fatalf("client filter: %+v", v)
+	}
+	v = m.query(MonitorQuery{Client: "192.168.1.11", Outcome: "failed"}, now.Add(time.Second))
+	if v.Metrics.Ended != 1 || v.Metrics.Errors5 != 1 || v.DetailCount != 1 {
+		t.Fatalf("client error filter: %+v", v)
+	}
+	v = m.query(MonitorQuery{Client: "unknown"}, now.Add(time.Second))
+	if v.DetailCount != 1 || v.Records[0].ClientIP != "" {
+		t.Fatal("unknown client lost")
+	}
+	e := observation(strings.Repeat("f", 32), "request_end", now)
+	e.Outcome = "completed"
+	e.ClientIP = "192.168.1.1 injected"
+	if validObservation(e) {
+		t.Fatal("invalid client IP accepted")
+	}
+}
 func TestMonitorInterruptionRetentionAndHistogram(t *testing.T) {
 	m := newRequestMonitor()
 	now := time.Now().UTC()
@@ -174,7 +216,7 @@ func TestManagerV2MonitoringEndToEnd(t *testing.T) {
 	}
 	response.Body.Close()
 	v := wait(func(v MonitorView) bool { return v.Metrics.Ended == 1 })
-	if !v.Supported || !v.Running || v.Incomplete || v.Records[0].Prefix != "/api" || v.Records[0].ErrorCode != "upstream_5xx" || len(v.Records[0].ConfigVersion) != 64 {
+	if !v.Supported || !v.Running || v.Incomplete || v.Records[0].ClientIP != "127.0.0.1" || v.Records[0].Prefix != "/api" || v.Records[0].ErrorCode != "upstream_5xx" || len(v.Records[0].ConfigVersion) != 64 {
 		t.Fatalf("real CLI ingestion failed: %+v", v)
 	}
 	stream, err := http.Get("http://" + addr + "/api/stream")
@@ -182,7 +224,7 @@ func TestManagerV2MonitoringEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stream.Body.Close()
-	v = wait(func(v MonitorView) bool { return v.Metrics.Active == 1 })
+	v = wait(func(v MonitorView) bool { return m.RequestMonitoring(MonitorQuery{Kind: "sse"}).Metrics.Active == 1 })
 	sse := m.RequestMonitoring(MonitorQuery{Kind: "sse"})
 	if sse.Metrics.Active != 1 || sse.Metrics.Ended != 0 || sse.Metrics.P95 != nil {
 		t.Fatalf("live SSE measurement: %+v", sse)
