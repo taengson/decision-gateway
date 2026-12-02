@@ -1,0 +1,135 @@
+<div id="mapping-redesign" class="viz-carousel" aria-label="매핑 설정 화면 시안" data-previous-label="이전 시안" data-next-label="다음 시안">
+<style>
+#mapping-redesign{--dg-bg:light-dark(#f4f7f6,#171e1c);--dg-panel:light-dark(#ffffff,#202a26);--dg-text:light-dark(#203d33,#e4f0e9);--dg-sub:light-dark(#63776d,#a9bcb1);--dg-line:light-dark(#dce6e0,#3c4c43);--dg-soft:light-dark(#edf4ef,#2d3e33);--dg-brand:light-dark(#285846,#a1d7b7);--dg-on:light-dark(#ffffff,#183023);color:var(--dg-text)}
+#mapping-redesign .dg-stage{min-height:720px}
+#mapping-redesign .dg-app{background:var(--dg-bg);color:var(--dg-text);border:1px solid var(--dg-line);border-radius:16px;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow:clip}
+#mapping-redesign .dg-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:17px 22px;background:var(--dg-panel);border-bottom:1px solid var(--dg-line)}
+#mapping-redesign .dg-title{font-size:16px;font-weight:600;letter-spacing:-.25px}
+#mapping-redesign .dg-nav{display:flex;gap:22px;padding:0 22px;background:var(--dg-panel);border-bottom:1px solid var(--dg-line);flex-wrap:wrap}
+#mapping-redesign .dg-nav span{padding:13px 0;color:var(--dg-sub)}
+#mapping-redesign .dg-nav .dg-active{color:var(--dg-text);border-bottom:2px solid var(--dg-brand);font-weight:600}
+#mapping-redesign .dg-label{font-size:12px;color:var(--dg-sub)}
+#mapping-redesign .dg-body{padding:22px}
+#mapping-redesign .dg-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+#mapping-redesign h3{font-size:18px;margin:0 0 3px;font-weight:600}
+#mapping-redesign p{margin:0}
+#mapping-redesign .dg-muted{color:var(--dg-sub);font-size:12px}
+#mapping-redesign button{font:inherit;border:1px solid var(--dg-line);border-radius:8px;padding:8px 12px;background:var(--dg-panel);color:var(--dg-text)}
+#mapping-redesign button:hover{background:var(--dg-soft)}
+#mapping-redesign button:focus-visible,#mapping-redesign input:focus-visible{outline:2px solid var(--dg-brand);outline-offset:2px}
+#mapping-redesign button.dg-primary{background:var(--dg-brand);border-color:var(--dg-brand);color:var(--dg-on)}
+#mapping-redesign .dg-grid{display:grid;grid-template-columns:220px minmax(0,1fr);gap:18px;align-items:start}
+#mapping-redesign .dg-services{display:grid;gap:6px}
+#mapping-redesign .dg-service{width:100%;text-align:left;display:grid;gap:3px;padding:12px}
+#mapping-redesign .dg-service[aria-pressed=true]{background:var(--dg-soft);border-color:var(--dg-brand)}
+#mapping-redesign .dg-service small{color:var(--dg-sub);font-size:12px}
+#mapping-redesign .dg-editor{padding:20px;background:var(--dg-panel);border:1px solid var(--dg-line);border-radius:12px;min-width:0}
+#mapping-redesign .dg-editor-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:18px}
+#mapping-redesign .dg-tag{padding:3px 8px;border-radius:5px;background:var(--dg-soft);font-size:12px;color:var(--dg-text)}
+#mapping-redesign .dg-fields{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+#mapping-redesign .dg-field{display:grid;gap:5px;font-size:12px;font-weight:500;min-width:0}
+#mapping-redesign .dg-wide{grid-column:1/-1}
+#mapping-redesign input[type=text],#mapping-redesign input[type=number],#mapping-redesign select{width:100%;min-width:0;box-sizing:border-box;border:1px solid var(--dg-line);border-radius:7px;padding:9px 10px;background:var(--dg-bg);color:var(--dg-text);font:inherit}
+#mapping-redesign input[type=checkbox]{accent-color:var(--dg-brand)}
+#mapping-redesign .dg-section{margin-top:18px;padding-top:17px;border-top:1px solid var(--dg-line)}
+#mapping-redesign .dg-section-title{font-weight:600;margin-bottom:8px}
+#mapping-redesign .dg-methods{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:8px}
+#mapping-redesign .dg-methods button[aria-pressed=true]{background:var(--dg-brand);color:var(--dg-on);border-color:var(--dg-brand)}
+#mapping-redesign .dg-help{color:var(--dg-sub);font-size:12px;margin:7px 0 11px}
+#mapping-redesign .dg-controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#mapping-redesign .dg-address{display:grid;gap:5px;margin-top:13px;padding:11px 12px;background:var(--dg-soft);border-radius:7px}
+#mapping-redesign .dg-address code{font-size:12px;overflow-wrap:anywhere;color:var(--dg-text)}
+#mapping-redesign details{margin-top:15px;border-top:1px solid var(--dg-line);padding-top:13px}
+#mapping-redesign summary{font-weight:500}
+#mapping-redesign details>div{margin-top:12px}
+#mapping-redesign .dg-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:20px;flex-wrap:wrap}
+#mapping-redesign .dg-footer-actions{display:flex;gap:8px;flex-wrap:wrap}
+#mapping-redesign .dg-checks{font-size:12px;color:var(--dg-sub);display:flex;gap:12px;flex-wrap:wrap}
+#mapping-redesign .dg-accordion{display:grid;gap:10px}
+#mapping-redesign .dg-collapsed{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 17px;border:1px solid var(--dg-line);border-radius:10px;background:var(--dg-panel)}
+#mapping-redesign .dg-collapsed strong{font-weight:500}
+#mapping-redesign .dg-summaryline{display:flex;gap:9px;flex-wrap:wrap;margin-top:5px;font-size:12px;color:var(--dg-sub)}
+#mapping-redesign [hidden]{display:none!important}
+@media(max-width:650px){#mapping-redesign .dg-grid{grid-template-columns:1fr}#mapping-redesign .dg-services{grid-template-columns:1fr 1fr}#mapping-redesign .dg-body{padding:12px}#mapping-redesign .dg-editor{padding:14px}#mapping-redesign .dg-fields{grid-template-columns:1fr}#mapping-redesign .dg-bar{padding:14px}#mapping-redesign .dg-nav{gap:16px;padding:0 14px}#mapping-redesign .dg-stage{min-height:1030px}}
+</style>
+<section data-variant="목록과 상세" class="dg-stage" aria-label="목록과 상세 시안">
+<div class="dg-app">
+<div class="dg-bar"><span class="dg-title">Decision Gateway</span><span class="dg-label">설정 화면 시안</span></div>
+<div class="dg-nav"><span>개요</span><span class="dg-active">서비스 설정</span><span>요청 모니터링</span></div>
+<div class="dg-body">
+<div class="dg-heading"><div><h3>서비스 매핑</h3><p class="dg-muted">서비스를 선택하면 접속 방식과 적용된 옵션을 확인할 수 있습니다.</p></div><button class="dg-add" type="button">＋ 서비스 추가</button></div>
+<div class="dg-grid">
+<div class="dg-services" aria-label="서비스 목록">
+<button class="dg-service" data-service="mybee" aria-pressed="true"><span>myBee</span><small>웹 · 전용 포트 4048</small></button>
+<button class="dg-service" data-service="groupware" aria-pressed="false"><span>그룹웨어</span><small>웹 · HTTPS 사용 예시</small></button>
+<button class="dg-service" data-service="api" aria-pressed="false"><span>Qwen API</span><small>API · 공유 주소</small></button>
+</div>
+<div class="dg-editor" data-editor aria-label="서비스 상세 편집">
+<div class="dg-editor-head"><strong data-name>myBee</strong><span class="dg-tag" data-summary>전용 포트 · HTTP · 출처 호환</span></div>
+<div class="dg-fields"><label class="dg-field">서비스 이름<input type="text" data-title value="myBee"></label><label class="dg-field">유형<select data-type><option value="web">웹</option><option value="api">API</option></select></label><label class="dg-field dg-wide">연결할 서버<input type="text" data-target value="http://172.16.10.248:3000"></label></div>
+<div class="dg-section" data-connection><div class="dg-section-title">접속 방식</div><div class="dg-methods"><button data-method="shared" aria-pressed="false">공유 주소</button><button data-method="port" aria-pressed="true">전용 포트</button><button data-method="host" aria-pressed="false">전용 호스트</button></div><p class="dg-help" data-method-help>이미지·API가 서버 루트 경로를 사용하는 웹앱에 적합합니다.</p><div class="dg-controls" data-port-row><label class="dg-field">서비스 포트<input type="number" data-port value="4048"></label><label><input type="checkbox" data-https> HTTPS 사용</label></div><label class="dg-field" data-host-row hidden>Gateway 호스트명<input data-host type="text" value="mybee.example.internal"></label></div>
+<div class="dg-address"><span class="dg-label">사용자가 접속할 주소</span><code data-url>http://172.16.100.205:4048/VO00</code><span class="dg-muted" data-cert hidden>인증기관 신뢰 설정이 접속 PC마다 필요할 수 있습니다.</span></div>
+<details data-entry><summary>시작 화면 · <span data-entry-summary>/VO00</span></summary><div><label class="dg-field">시작 페이지<input type="text" data-entry-input value="/VO00" placeholder="예: /VO00"></label><p class="dg-help">처음 열 화면을 지정합니다. 서버 기준 주소와 구분합니다.</p></div></details>
+<details data-login><summary>로그인 호환 · <span data-login-summary>사용 중</span></summary><div><label><input type="checkbox" data-origin checked> 요청 출처를 원본 서버에 맞춤</label><p class="dg-help">직접 접속은 로그인되지만 중계 시 출처 검사로 거부되는 경우 사용합니다.</p></div></details>
+<details><summary>추가 설정</summary><div class="dg-fields"><label class="dg-field">공개 경로<input type="text" data-prefix value="/web/mybee"></label><label class="dg-field">서비스 찾기 키워드<input type="text" value="mybee, 마이비"></label><label class="dg-field dg-wide"><span><input type="checkbox" checked> 서비스 사용</span></label></div></details>
+<div class="dg-footer"><span class="dg-muted" data-edit-state>적용된 설정</span><div class="dg-footer-actions"><button type="button" data-check>연결 확인</button><button type="button" class="dg-primary" data-apply>변경사항 확인</button></div></div><p class="dg-help" data-result aria-live="polite"></p>
+</div>
+</div></div></div>
+</section>
+<section data-variant="요약 카드" class="dg-stage" aria-label="요약 카드 시안" hidden>
+<div class="dg-app">
+<div class="dg-bar"><span class="dg-title">Decision Gateway</span><span class="dg-label">설정 화면 시안</span></div>
+<div class="dg-nav"><span>개요</span><span class="dg-active">서비스 설정</span><span>요청 모니터링</span></div>
+<div class="dg-body"><div class="dg-heading"><div><h3>서비스 매핑</h3><p class="dg-muted">접혀 있을 때도 접속 방식과 호환 옵션을 보여 줍니다.</p></div><button class="dg-add" type="button">＋ 서비스 추가</button></div>
+<div class="dg-accordion"><div class="dg-collapsed"><div><strong>그룹웨어</strong><div class="dg-summaryline"><span>웹</span><span>전용 포트</span><span>HTTPS 사용 예시</span></div></div><button data-open-group type="button">설정</button></div>
+<div class="dg-editor" data-editor aria-label="요약 카드 상세 편집">
+<div class="dg-editor-head"><strong data-name>myBee</strong><span class="dg-tag" data-summary>전용 포트 · HTTP · 출처 호환</span></div>
+<div class="dg-fields"><label class="dg-field">서비스 이름<input type="text" data-title value="myBee"></label><label class="dg-field">유형<select data-type><option value="web">웹</option><option value="api">API</option></select></label><label class="dg-field dg-wide">연결할 서버<input data-target type="text" value="http://172.16.10.248:3000"></label></div>
+<div class="dg-section" data-connection><div class="dg-section-title">접속 방식</div><div class="dg-methods"><button data-method="shared" aria-pressed="false">공유 주소</button><button data-method="port" aria-pressed="true">전용 포트</button><button data-method="host" aria-pressed="false">전용 호스트</button></div><p class="dg-help" data-method-help>이미지·API가 서버 루트 경로를 사용하는 웹앱에 적합합니다.</p><div class="dg-controls" data-port-row><label class="dg-field">서비스 포트<input type="number" data-port value="4048"></label><label><input type="checkbox" data-https> HTTPS 사용</label></div><label class="dg-field" data-host-row hidden>Gateway 호스트명<input data-host type="text" value="mybee.example.internal"></label></div>
+<div class="dg-address"><span class="dg-label">사용자가 접속할 주소</span><code data-url>http://172.16.100.205:4048/VO00</code><span class="dg-muted" data-cert hidden>인증기관 신뢰 설정이 접속 PC마다 필요할 수 있습니다.</span></div>
+<details data-entry><summary>시작 화면 · <span data-entry-summary>/VO00</span></summary><div><label class="dg-field">시작 페이지<input type="text" data-entry-input value="/VO00"></label></div></details>
+<details data-login><summary>로그인 호환 · <span data-login-summary>사용 중</span></summary><div><label><input data-origin type="checkbox" checked> 요청 출처를 원본 서버에 맞춤</label><p class="dg-help">직접 접속은 로그인되지만 중계 시 출처 검사로 거부되는 경우 사용합니다.</p></div></details>
+<details><summary>추가 설정</summary><div class="dg-fields"><label class="dg-field">공개 경로<input data-prefix type="text" value="/web/mybee"></label><label class="dg-field">서비스 찾기 키워드<input type="text" value="mybee, 마이비"></label></div></details>
+<div class="dg-footer"><span class="dg-muted" data-edit-state>적용된 설정</span><div class="dg-footer-actions"><button data-check type="button">연결 확인</button><button data-apply type="button" class="dg-primary">변경사항 확인</button></div></div><p class="dg-help" data-result aria-live="polite"></p>
+</div>
+<div class="dg-collapsed"><div><strong>Qwen API</strong><div class="dg-summaryline"><span>API</span><span>공유 주소</span><span>보관함 키 연결</span></div></div><button data-open-api type="button">설정</button></div>
+</div></div></div>
+</section>
+<script>
+(function(){
+ const root=document.getElementById('mapping-redesign');
+ const examples={mybee:{name:'myBee',type:'web',target:'http://172.16.10.248:3000',method:'port',port:'4048',https:false,entry:'/VO00',prefix:'/web/mybee',origin:true},groupware:{name:'그룹웨어',type:'web',target:'https://gw.nuriflex.co.kr',method:'port',port:'4043',https:true,entry:'/frame_sk.jsp',prefix:'/web/groupware',origin:false},api:{name:'Qwen API',type:'api',target:'http://192.168.20.242:12000',method:'shared',port:'',https:false,entry:'',prefix:'/llm/qwen',origin:false},new:{name:'새 서비스',type:'web',target:'',method:'shared',port:'',https:false,entry:'',prefix:'/web/new-service',origin:false}};
+ root.querySelectorAll('[data-variant]').forEach(stage=>{
+  const editor=stage.querySelector('[data-editor]');const q=s=>editor.querySelector(s);let method='port';let selected='mybee';
+  function render(dirty=false){
+   const api=q('[data-type]').value==='api';if(api)method='shared';
+   q('[data-connection]').hidden=api;q('[data-entry]').hidden=api;q('[data-login]').hidden=api;
+   q('[data-port-row]').hidden=method!=='port';q('[data-host-row]').hidden=method!=='host';
+   editor.querySelectorAll('[data-method]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.method===method)));
+   q('[data-method-help]').textContent={shared:'대표 포트를 공유합니다. 공개 경로 아래에서 동작하는 서비스에 적합합니다.',port:'이미지·API가 서버 루트 경로를 사용하는 웹앱에 적합합니다.',host:'서비스별 DNS 이름이 필요합니다. 접속 PC에서 Gateway 주소로 해석되어야 합니다.'}[method];
+   const https=method==='port'&&q('[data-https]').checked;const entry=api?'':q('[data-entry-input]').value;let addr='http://172.16.100.205:4040'+q('[data-prefix]').value;
+   if(method==='port')addr=(https?'https':'http')+'://172.16.100.205:'+(q('[data-port]').value||'포트번호')+(entry||'/');
+   if(method==='host')addr='http://'+q('[data-host]').value+':4040'+(entry||'/');
+   q('[data-url]').textContent=addr;q('[data-cert]').hidden=!https;
+   const origin=!api&&q('[data-origin]').checked;
+   q('[data-summary]').textContent=(api?'API · ': '')+({shared:'공유 주소',port:'전용 포트',host:'전용 호스트'}[method])+' · '+(https?'HTTPS':'HTTP')+(origin?' · 출처 호환':'');
+   q('[data-name]').textContent=q('[data-title]').value||'새 서비스';q('[data-entry-summary]').textContent=entry||'기본 화면';q('[data-login-summary]').textContent=origin?'사용 중':'기본';
+   if(dirty){q('[data-edit-state]').textContent='저장·적용 전';q('[data-result]').textContent='';}
+  }
+  function load(key){selected=key;const e=examples[key];method=e.method;q('[data-title]').value=e.name;q('[data-type]').value=e.type;q('[data-target]').value=e.target;q('[data-port]').value=e.port;q('[data-https]').checked=e.https;q('[data-entry-input]').value=e.entry;q('[data-prefix]').value=e.prefix;q('[data-origin]').checked=e.origin;
+   stage.querySelectorAll('[data-service]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.service===key)));q('[data-edit-state]').textContent=key==='new'?'새 서비스 · 저장 전':'적용된 설정';q('[data-result]').textContent='';render();}
+  stage.querySelectorAll('[data-service]').forEach(b=>b.addEventListener('click',()=>load(b.dataset.service)));
+  stage.querySelector('.dg-add').addEventListener('click',()=>load('new'));
+  stage.querySelector('[data-open-group]')?.addEventListener('click',()=>load('groupware'));
+  stage.querySelector('[data-open-api]')?.addEventListener('click',()=>load('api'));
+  editor.querySelectorAll('[data-method]').forEach(b=>b.addEventListener('click',()=>{method=b.dataset.method;if(method==='port'&&!q('[data-port]').value)q('[data-port]').value='4049';render(true);}));
+  editor.querySelectorAll('input,select').forEach(e=>e.addEventListener('input',()=>render(true)));
+  q('[data-apply]').addEventListener('click',()=>{q('[data-result]').textContent='시안 미리보기: '+q('[data-summary]').textContent+' / '+q('[data-url]').textContent;});
+  q('[data-check]').addEventListener('click',()=>{q('[data-result]').textContent='시안 미리보기: 여기에서 연결 결과와 필요한 추가 설정을 안내합니다.';});
+  const design={help:true};const appearance=()=>editor.querySelectorAll('.dg-help:not([data-result])').forEach(p=>p.hidden=!design.help);
+  render();
+  if(globalThis.Tweak){const tweak=new Tweak({container:editor,onChange:appearance});tweak.addToggle(design,'help',{label:'설정 설명 표시'});}
+ });
+})();
+</script>
+</div>

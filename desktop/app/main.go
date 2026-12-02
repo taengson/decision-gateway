@@ -2,9 +2,11 @@ package main
 
 import (
 	"embed"
+	"errors"
 	"io/fs"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sync"
@@ -64,6 +66,36 @@ func (s *Service) ResetVault(confirmation string) (desktop.Config, error) {
 func (s *Service) Saved() (desktop.Config, error) { return s.manager.Saved() }
 func (s *Service) Status() desktop.Status         { return s.manager.Status() }
 func (s *Service) ViewState() desktop.ViewState   { return s.manager.ViewState() }
+
+// OpenHistoryFolder opens only the configured local log directory.
+func (s *Service) OpenHistoryFolder() error {
+	status := s.manager.HistoryStatus()
+	if !status.Enabled || status.Path == "" {
+		return errors.New("로그 저장 폴더를 사용할 수 없습니다")
+	}
+	var command string
+	switch runtime.GOOS {
+	case "darwin":
+		command = "open"
+	case "linux":
+		command = "xdg-open"
+	default:
+		return errors.New("이 운영체제에서는 폴더 열기를 지원하지 않습니다")
+	}
+	cmd := exec.Command(command, status.Path)
+	if err := cmd.Start(); err != nil {
+		return errors.New("로그 폴더를 열지 못했습니다")
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
+}
+func (s *Service) HistoryStatus() desktop.HistoryStatus { return s.manager.HistoryStatus() }
+func (s *Service) MonitoringHistory(q desktop.HistoryQuery) (desktop.HistoryResult, error) {
+	return s.manager.MonitoringHistory(q)
+}
+func (s *Service) HistoryHour(t time.Time, offset int) (desktop.HistoryPage, error) {
+	return s.manager.HistoryHour(t, offset)
+}
 func (s *Service) MappingIssues(c desktop.Config) []desktop.MappingIssue {
 	return desktop.MappingIssues(c)
 }
@@ -102,6 +134,22 @@ func main() {
 		log.Fatal(err)
 	}
 	defer manager.Shutdown(true)
+	root := filepath.Dir(exe)
+	for {
+		if _, err := os.Stat(filepath.Join(root, "go.mod")); err == nil {
+			break
+		}
+		parent := filepath.Dir(root)
+		if parent == root {
+			root = ""
+			break
+		}
+		root = parent
+	}
+	if root != "" {
+		_ = manager.EnableHistory(filepath.Join(root, "logs"))
+	}
+
 	content, err := fs.Sub(assets, "frontend/dist")
 	if err != nil {
 		log.Fatal(err)

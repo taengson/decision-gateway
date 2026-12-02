@@ -74,7 +74,7 @@ section{padding:22px 26px;border-radius:12px}
 .criteria-field .keyword-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:2px 3px 2px 8px;border:1px solid #d9e3dc;border-radius:5px;background:#f4f8f5;color:#365747;font-size:12px;overflow-wrap:anywhere}
 .criteria-field .keyword-chip button{display:grid;place-items:center;flex:none;width:19px;height:19px;padding:0;border:0;border-radius:4px;background:transparent;color:#658075;font-size:16px;line-height:1}
 .criteria-field .keyword-chip button:hover{background:#e1ebe4;color:#284a39}
-.mapping-card .criteria-field .keyword-input input{flex:1 1 130px;width:auto;min-width:100px;margin:0;padding:4px;border:0;outline:0;background:transparent}
+.criteria-field .keyword-input input{flex:1 1 130px;width:auto;min-width:100px;margin:0;padding:4px;border:0;outline:0;background:transparent}
 .criteria-field .field-help{margin:5px 0 8px}
 
 /* 서비스 매핑 편집: 같은 높이의 입력을 묶고 보조 설정은 접어서 표시합니다. */

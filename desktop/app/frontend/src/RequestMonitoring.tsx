@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Call} from '@wailsio/runtime';
 import './monitoring.css';
+import {MonitoringHistory} from './MonitoringHistory';
 
 type Metric={incoming:number;ended:number;known:number;errors4:number;errors5:number;p50_ms:number|null;p95_ms:number|null;active:number};
 type Service={id:string;prefix:string;enabled:boolean};
@@ -40,17 +41,18 @@ function Trend({points,latency,composition,choose}:{points:Point[];latency?:bool
  </svg>;
 }
 export function RequestMonitoring({active}:{active:boolean}) {
+ const [history,setHistory]=useState(false);
  const [errorCode,setErrorCode]=useState(''),[sort,setSort]=useState('ended'),[mode,setMode]=useState('services'),[minutes,setMinutes]=useState(60),[service,setService]=useState(''),[client,setClient]=useState(''),[outcome,setOutcome]=useState(''),[kind,setKind]=useState(''),[minute,setMinute]=useState(0),[offset,setOffset]=useState(0),[paused,setPaused]=useState(false);
  const [data,setData]=useState<View|null>(null),[error,setError]=useState(''),[selected,setSelected]=useState<RecordItem|null>(null);
  const detail=useRef<HTMLDivElement>(null),returnFocus=useRef<HTMLButtonElement|null>(null);
  useEffect(()=>{if(active)setMode('services');},[active]);
  useEffect(()=>{setOffset(0);setSelected(null);},[minutes,service,client,outcome,kind,minute,errorCode]);
  useEffect(()=>{
-  if(!active)return;let disposed=false,pending=false;
+  if(!active||history)return;let disposed=false,pending=false;
   const refresh=async()=>{if(pending)return;pending=true;try {const value=await Call.ByName('main.Service.RequestMonitoring',{minutes,service,client,outcome,kind,minute,offset,error:errorCode}) as View;if(!disposed){setData(value);setError('');}}catch{if(!disposed)setError('모니터링 데이터를 읽지 못했습니다. 다음 갱신에서 다시 확인합니다.');}finally{pending=false;}};
   void refresh();const id=paused?undefined:window.setInterval(()=>void refresh(),1000);
   return()=>{disposed=true;if(id!==undefined)clearInterval(id);};
- },[active,minutes,service,client,outcome,kind,minute,offset,paused,errorCode]);
+ },[active,history,minutes,service,client,outcome,kind,minute,offset,paused,errorCode]);
  useEffect(()=>{if(selected){detail.current?.focus({preventScroll:true});detail.current?.scrollIntoView({block:'nearest',behavior:'smooth'});}},[selected?.request_id]);
  const close=()=>{setSelected(null);returnFocus.current?.focus({preventScroll:true});};
  const changeService=(id:string)=>{setService(id);setMinute(0);};
@@ -58,7 +60,8 @@ export function RequestMonitoring({active}:{active:boolean}) {
  const serviceRows=[...(data?.services??[])].sort((a,b)=>sort==='p95'?(b.p95_ms??-1)-(a.p95_ms??-1):sort==='errors'?b.errors5-a.errors5:b.ended-a.ended);
  return <section className="monitor-page" hidden={!active}>
  <div className="page-heading"><div><h2>요청 모니터링</h2><p>서비스, 운영 상태와 접속자별 요청 흐름을 확인합니다.</p></div><div className="monitor-view" aria-label="모니터링 보기">{[['services','서비스 중심'],['operations','운영 중심'],['users','사용자 중심']].map(([id,label])=><button key={id} aria-pressed={mode===id} onClick={()=>setMode(id)}>{label}</button>)}</div></div>
- <div className="monitor-toolbar">
+ <div className="monitor-view" aria-label="기록 범위"><button aria-pressed={!history} onClick={()=>setHistory(false)}>실시간</button><button aria-pressed={history} onClick={()=>setHistory(true)}>지난 기록</button></div>
+ {history?<MonitoringHistory/>:<><div className="monitor-toolbar">
  <label>기간<select value={minutes} onChange={e=>{setMinutes(Number(e.target.value));setMinute(0);}}><option value={15}>최근 15분</option><option value={60}>최근 1시간</option><option disabled>24시간 · 저장 기능 준비 중</option><option disabled>7일 · 저장 기능 준비 중</option></select></label>
  <label>서비스<select value={service} onChange={e=>changeService(e.target.value)}><option value="">전체 서비스</option>{data?.catalog?.map(s=><option key={s.id} value={s.id}>{s.prefix}</option>)}</select></label>
  <label>종료 결과<select value={outcome} onChange={e=>setOutcome(e.target.value)}><option value="">전체 결과</option>{Object.entries(outcomes).map(([key,value])=><option key={key} value={key}>{value}</option>)}</select></label>
@@ -86,6 +89,6 @@ export function RequestMonitoring({active}:{active:boolean}) {
  {data?.records.length?<div className="table-wrap"><table className="monitor-requests"><thead><tr><th>종료 시각</th><th>서비스 / 요청</th><th>접속 IP</th><th>유형</th><th>HTTP</th><th>결과</th><th>소요 시간</th></tr></thead><tbody>{data.records.map(r=><tr key={r.run_id+r.request_id} className={selected?.request_id===r.request_id?'selected':''}><td>{time(r.time)}</td><td><button onClick={e=>{returnFocus.current=e.currentTarget;setSelected(r);}} aria-expanded={selected?.request_id===r.request_id}>{r.prefix}<small>{r.method} · {r.request_id.slice(0,12)}</small></button></td><td>{r.client_ip||'미확인'}</td><td>{kindName(r.kind)}</td><td>{r.status||'—'}<small>{r.status_source==='upstream'?'업스트림':'Gateway'}</small></td><td><span className={`monitor-outcome ${r.outcome}`}>{outcomes[r.outcome]??r.outcome}</span>{r.error_code&&<small>{errorNames[r.error_code]??'분류 불가'}</small>}</td><td>{r.error_code==='observation_gap'?'미확인':ms(r.duration_ns/1e6)}</td></tr>)}</tbody></table></div>:<div className="monitor-empty"><strong>선택한 조건의 종료 요청이 없습니다.</strong><p>실제 서비스 요청이 종료되면 표시됩니다. 관측 공백과 요청 0건은 그래프에서 구분됩니다.</p></div>}
  {selected&&<div className="monitor-detail" ref={detail} tabIndex={-1} onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();close();}}} role="region" aria-label="선택 요청 상세"><div className="monitor-panel-heading"><h3>{selected.prefix} · 요청 상세</h3><button onClick={close}>닫기 ×</button></div><dl>{[['접속 IP',selected.client_ip||'미확인'],['요청 ID',selected.request_id],['실행 ID',selected.run_id],['실행 설정 버전',selected.config_version],['시작 → 종료',`${time(selected.started_at)} → ${time(selected.time)}`],['HTTP 상태 / 출처',`${selected.status||'미확인'} / ${selected.status_source==='upstream'?'업스트림':'Gateway'}`],['결과',`${outcomes[selected.outcome]}${selected.error_code?' · '+errorNames[selected.error_code]:''}`],['실패 단계',stages[selected.error_stage]??'—'],['TCP 연결',ms(selected.connect_ns==null?null:selected.connect_ns/1e6)],['TLS 협상',ms(selected.tls_ns==null?null:selected.tls_ns/1e6)],['업스트림 첫 응답',ms(selected.upstream_ttfb_ns==null?null:selected.upstream_ttfb_ns/1e6)],['총 소요 시간',selected.error_code==='observation_gap'?'미확인':ms(selected.duration_ns/1e6)]].map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl><p className="field-help">— 는 미측정 또는 해당 없음입니다. 첫 응답 시간은 업스트림 요청 시작 기준이며 첫 토큰 시간이 아닙니다. 요청 URL·본문·인증 정보는 수집하지 않습니다.</p></div>}
  <div className="monitor-pagination"><button disabled={!offset} onClick={()=>setOffset(Math.max(0,offset-50))}>이전</button><span>{data?.detail_count?`${offset+1}–${Math.min(offset+50,data.detail_count)} / ${count(data.detail_count)}`:'0건'}</span><button disabled={!data||offset+50>=data.detail_count} onClick={()=>setOffset(offset+50)}>다음</button></div>
- </div><p className="field-help monitor-footnote">현재는 앱이 실행한 Gateway의 메모리 관측만 제공합니다. 장기 보존은 후속 단계입니다. 화면 일시정지는 수집을 멈추지 않습니다.</p>
+ </div><p className="field-help monitor-footnote">실시간 화면은 최근 1시간의 메모리 관측입니다. 저장된 기록은 지난 기록에서 확인합니다. 화면 일시정지는 수집을 멈추지 않습니다.</p></>}
  </section>;
 }

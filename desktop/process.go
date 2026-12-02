@@ -179,6 +179,13 @@ func (m *Manager) event(p *child, e Event) {
 		if m.monitor != nil {
 			m.monitor.observe(Event{Version: 2, RunID: e.RunID, Type: e.Type, Time: e.Time, RequestID: e.RequestID, ServerID: e.ServerID, Status: e.Status, Duration: e.Duration, Telemetry: e.Telemetry}, p.version, p.services)
 		}
+		if e.Type == "request_end" && m.history != nil {
+			prefix := "Gateway / 서비스 미지정"
+			if service, ok := p.services[e.ServerID]; ok {
+				prefix = service.Prefix
+			}
+			m.history.enqueue(e, prefix)
+		}
 		if e.Type != "request_end" {
 			return
 		}

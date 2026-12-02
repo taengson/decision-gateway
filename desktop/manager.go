@@ -37,20 +37,20 @@ const (
 
 type Event struct {
 	events.Telemetry
-	Version int       `json:"version"`
-	RunID   string    `json:"run_id"`
-	Type    string    `json:"type"`
-	Time    time.Time `json:"time"`
-	RequestID     string `json:"request_id"`
-	ServerID      string `json:"server_id"`
-	Status        int    `json:"status"`
-	Duration      int64  `json:"duration_ns"`
-	Code          string `json:"code"`
-	Total         uint64 `json:"total"`
-	Errors4       uint64 `json:"errors_4xx"`
-	Errors5       uint64 `json:"errors_5xx"`
-	DurationTotal int64  `json:"duration_total_ns"`
-	Dropped       uint64 `json:"dropped"`
+	Version       int       `json:"version"`
+	RunID         string    `json:"run_id"`
+	Type          string    `json:"type"`
+	Time          time.Time `json:"time"`
+	RequestID     string    `json:"request_id"`
+	ServerID      string    `json:"server_id"`
+	Status        int       `json:"status"`
+	Duration      int64     `json:"duration_ns"`
+	Code          string    `json:"code"`
+	Total         uint64    `json:"total"`
+	Errors4       uint64    `json:"errors_4xx"`
+	Errors5       uint64    `json:"errors_5xx"`
+	DurationTotal int64     `json:"duration_total_ns"`
+	Dropped       uint64    `json:"dropped"`
 }
 type Status struct {
 	State                            State
@@ -118,19 +118,21 @@ type child struct {
 	eventVersion int
 }
 type Manager struct {
-	op         sync.Mutex
-	mu         sync.Mutex
-	dir, cli   string
-	lock       *os.File
-	state      State
-	manifest   manifest
-	process    *child
-	generation uint64
-	status     Status
-	vaultNow   func() time.Time
-	vault      *vaultSession
-	closed     bool
-	monitor    *requestMonitor
+	op           sync.Mutex
+	mu           sync.Mutex
+	dir, cli     string
+	lock         *os.File
+	state        State
+	manifest     manifest
+	process      *child
+	generation   uint64
+	status       Status
+	vaultNow     func() time.Time
+	vault        *vaultSession
+	closed       bool
+	monitor      *requestMonitor
+	history      *historyWriter
+	historyError string
 	// mu-guarded mirrors of manifest/child fields read by ViewState without the
 	// op lock, so polling is never blocked by a long-running manager operation.
 	startedAt   time.Time
@@ -799,6 +801,13 @@ func (m *Manager) Shutdown(confirmed bool) error {
 		return errors.New("interruption confirmation required")
 	}
 	m.stop()
+	m.mu.Lock()
+	history := m.history
+	m.history = nil
+	m.mu.Unlock()
+	if history != nil {
+		history.close()
+	}
 	if m.vault != nil {
 		m.vault.erase()
 		m.vault = nil

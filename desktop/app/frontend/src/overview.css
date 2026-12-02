@@ -1,0 +1,17 @@
+.overview-launch[hidden]{display:none}
+.overview-start{display:flex;justify-content:space-between;align-items:center;gap:22px;padding:26px 0}
+.overview-start h3{font-size:18px}.overview-start p{margin:7px 0 0;max-width:560px}
+.overview-start-button{font-size:14px;padding:13px 20px;white-space:nowrap}
+.overview-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}.overview-actions button{white-space:nowrap}
+.overview-draft-note{margin:0 0 18px;padding:10px 13px;background:#faf6eb;border-radius:7px;color:#8a7140;font-size:12px}
+.overview-steps{border:1px solid #e1e9e4;border-radius:12px;overflow:hidden}
+.overview-step{display:flex;align-items:center;gap:16px;padding:20px;background:#fbfcfb}
+.overview-step+.overview-step{border-top:1px solid #e6ece8}
+.overview-step-number{display:grid;place-items:center;width:28px;height:28px;flex:none;border-radius:50%;background:#eaf0ec;font-size:12px;color:#7b8e82}
+.overview-step-content{min-width:0;flex:1}.overview-step-content strong{font-size:13px;color:#3d594a}.overview-step-content p{font-size:12px;margin:5px 0 0;overflow-wrap:anywhere}
+.overview-step-state{font-size:11px;color:#8b9b91;white-space:nowrap;padding:5px 9px;border-radius:6px;background:#edf1ee}
+.overview-step.ready .overview-step-state{color:#376d4e;background:#e6f1e9}.overview-step.running .overview-step-state{color:#396e88;background:#eaf2f7}.overview-step.waiting .overview-step-state{color:#936f2d;background:#faf2dc}.overview-step.error .overview-step-state{color:#a34b40;background:#fbedea}
+.overview-management{display:flex;gap:20px;flex-wrap:wrap;padding-top:18px}.overview-management button{font-size:12px}
+.overview-run-result{color:#3d7252;margin:16px 0 0;font-size:13px}.overview-run-error{padding:14px;border:1px solid #ead6d0;background:#fdf7f4;border-radius:9px;margin-top:16px;color:#a05242;font-size:13px}.overview-run-error p{color:#a05242;margin:6px 0 0;white-space:pre-wrap}
+.overview-unlock{width:min(440px,calc(100vw - 40px))}.overview-unlock h3{font-size:17px}.overview-unlock>p{margin:10px 0 15px}
+@media(max-width:650px){.overview-start{align-items:stretch;flex-direction:column;gap:14px}.overview-actions{justify-content:stretch}.overview-start-button{width:100%}.overview-actions .button-secondary{flex:1}.overview-step{padding:16px 12px;gap:11px}.overview-management{gap:10px}}
