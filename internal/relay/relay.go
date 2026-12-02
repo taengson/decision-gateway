@@ -223,6 +223,26 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(404, "not found")
 		return
 	}
+	// HTTPS-enabled services must not be proxied through another HTTP entry point.
+	if mapping.HTTPS != nil && (!portScoped || r.TLS == nil) {
+		if r.Method != "GET" && r.Method != "HEAD" {
+			fail(http.StatusConflict, "use the HTTPS service address")
+			return
+		}
+		u := *r.URL
+		u.Scheme, u.Host, u.User = "", "", nil
+		if !hostScoped && (u.Path == mapping.Prefix || strings.HasPrefix(u.Path, mapping.Prefix+"/")) {
+			u.RawPath = escapedSuffix(u.EscapedPath(), len(mapping.Prefix))
+			u.Path = strings.TrimPrefix(u.Path, mapping.Prefix)
+		}
+		if u.Path == "" {
+			u.Path, u.RawPath = "/", ""
+		}
+		host, _, _ := net.SplitHostPort(g.listen)
+		status = http.StatusTemporaryRedirect
+		http.Redirect(w, r, "https://"+net.JoinHostPort(host, strconv.Itoa(mapping.LANWebPort))+u.String(), status)
+		return
+	}
 	if hostScoped && r.URL.Path == "/__gateway/host-check" && (r.Method == "GET" || r.Method == "HEAD") {
 		status = 200
 		w.Header().Set("X-Decision-Gateway-Service", mapping.ID)
@@ -260,7 +280,11 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		origin := config.WebPublicOrigin(mapping.PublicHost, g.listen, g.private)
 		if mapping.LANWebPort != 0 {
 			host, _, _ := net.SplitHostPort(g.listen)
-			origin = "http://" + net.JoinHostPort(host, strconv.Itoa(mapping.LANWebPort))
+			scheme := "http"
+			if mapping.HTTPS != nil {
+				scheme = "https"
+			}
+			origin = scheme + "://" + net.JoinHostPort(host, strconv.Itoa(mapping.LANWebPort))
 		}
 		http.Redirect(w, r, origin+u.String(), status)
 		return
@@ -361,6 +385,9 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			pr.Out.URL.Path = path
 			pr.Out.URL.RawPath = rawPath
 			pr.Out.Host = target.Host
+			if mapping.Type == "web" && mapping.RewriteOrigin {
+				rewriteWebRequestOrigin(pr.In, pr.Out, target, publicPrefix)
+			}
 			pr.Out.Header.Del("Forwarded")
 			for k := range pr.Out.Header {
 				if strings.HasPrefix(strings.ToLower(k), "x-forwarded-") {
@@ -377,7 +404,11 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				origin, _ := url.Parse(config.WebPublicOrigin(mapping.PublicHost, g.listen, g.private))
 				if portScoped {
 					host, _, _ := net.SplitHostPort(g.listen)
-					origin = &url.URL{Scheme: "http", Host: net.JoinHostPort(host, strconv.Itoa(mapping.LANWebPort))}
+					scheme := "http"
+					if mapping.HTTPS != nil {
+						scheme = "https"
+					}
+					origin = &url.URL{Scheme: scheme, Host: net.JoinHostPort(host, strconv.Itoa(mapping.LANWebPort))}
 				}
 				clientIP, _, _ := net.SplitHostPort(pr.In.RemoteAddr)
 				pr.Out.Header.Set("X-Forwarded-For", clientIP)

@@ -19,14 +19,31 @@ func MappingIssues(c Config) []MappingIssue {
 	issues := []MappingIssue{}
 	seenHosts := map[string]bool{}
 	seenPorts := map[int]bool{}
-	_, listenPort, _ := net.SplitHostPort(c.Listen)
+	listenHost, listenPort, _ := net.SplitHostPort(c.Listen)
 	basePort, _ := strconv.Atoi(listenPort)
 	for i, m := range c.Mappings {
+		if m.RewriteOrigin && m.Type == "api" {
+			issues = append(issues, MappingIssue{Index: i, Prefix: m.Prefix, Field: "target_url", Message: "로그인 요청 출처 호환은 웹 서비스에서만 사용할 수 있습니다."})
+		}
 		if m.LANWebPort != 0 {
 			if !c.LANHTTP || c.Private != nil || m.Type == "api" || m.LANWebPort < 1 || m.LANWebPort > 65535 || m.LANWebPort == basePort || seenPorts[m.LANWebPort] {
 				issues = append(issues, MappingIssue{Index: i, Prefix: m.Prefix, Field: "lan_web_port", Message: "서비스 포트는 1~65535여야 하며 수신 포트나 다른 서비스 포트와 겹치지 않아야 합니다."})
 			}
 			seenPorts[m.LANWebPort] = true
+		}
+		if m.HTTPS != nil {
+			message := ""
+			if m.LANWebPort == 0 || !c.LANHTTP || c.Private != nil || m.Type == "api" {
+				message = "HTTPS 접속에는 웹 서비스 전용 포트가 필요합니다."
+			} else {
+				copy := *m.HTTPS
+				if err := copy.Validate(listenHost); err != nil {
+					message = err.Error()
+				}
+			}
+			if message != "" {
+				issues = append(issues, MappingIssue{Index: i, Prefix: m.Prefix, Field: "lan_web_port", Message: message})
+			}
 		}
 		if err := gatewayconfig.ValidateWebHost(m.PublicHost, m.Type); err != nil {
 			issues = append(issues, MappingIssue{Index: i, Prefix: m.Prefix, Field: "public_host", Message: "전용 호스트명은 포트·프로토콜 없는 웹 서비스 DNS 이름이어야 합니다. 예: jira.localhost"})

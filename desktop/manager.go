@@ -40,8 +40,7 @@ type Event struct {
 	Version int       `json:"version"`
 	RunID   string    `json:"run_id"`
 	Type    string    `json:"type"`
-	Time    time.Time `json:"time"
- "decision-gateway/internal/events"`
+	Time    time.Time `json:"time"`
 	RequestID     string `json:"request_id"`
 	ServerID      string `json:"server_id"`
 	Status        int    `json:"status"`

@@ -174,6 +174,9 @@ func main() {
 			log.Printf("service listener port %d failed: %v", mapping.LANWebPort, listenErr)
 			os.Exit(1)
 		}
+		if mapping.HTTPS != nil {
+			l = serviceTLSListener(l, mapping.HTTPS)
+		}
 		listeners = append(listeners, l)
 	}
 	if reporter != nil {
@@ -191,6 +194,10 @@ func main() {
 		reporter.Lifecycle("stopped", "")
 		reporter.Flush()
 	}
+}
+
+func serviceTLSListener(l net.Listener, certificate *config.ServiceTLS) net.Listener {
+	return tls.NewListener(l, &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{*certificate.Certificate}, NextProtos: []string{"http/1.1"}})
 }
 
 func serveListeners(ctx context.Context, s *http.Server, listeners []net.Listener, useTLS bool) error {

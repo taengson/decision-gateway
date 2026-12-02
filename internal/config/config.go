@@ -23,21 +23,24 @@ import (
 )
 
 type Mapping struct {
-	LANWebPort     int      `json:"lan_web_port,omitempty"`
-	PublicHost     string   `json:"public_host,omitempty"`
-	EntryPath      string   `json:"entry_path,omitempty"`
-	Prefix         string   `json:"prefix"`
-	TargetURL      string   `json:"target_url"`
-	Criteria       string   `json:"criteria,omitempty"`
-	WebRoot        bool     `json:"web_root,omitempty"`
-	Active         *bool    `json:"active,omitempty"`
-	Type           string   `json:"type,omitempty"`
-	APIKeyFile     string   `json:"api_key_file,omitempty"`
-	APIKeyRef      string   `json:"api_key_ref,omitempty"`
-	APIKeyVaultRef string   `json:"api_key_vault_ref,omitempty"`
-	APIKey         string   `json:"-"`
-	ID             string   `json:"-"`
-	Target         *url.URL `json:"-"`
+	Name           string      `json:"name,omitempty"`
+	RewriteOrigin  bool        `json:"rewrite_origin,omitempty"`
+	HTTPS          *ServiceTLS `json:"https,omitempty"`
+	LANWebPort     int         `json:"lan_web_port,omitempty"`
+	PublicHost     string      `json:"public_host,omitempty"`
+	EntryPath      string      `json:"entry_path,omitempty"`
+	Prefix         string      `json:"prefix"`
+	TargetURL      string      `json:"target_url"`
+	Criteria       string      `json:"criteria,omitempty"`
+	WebRoot        bool        `json:"web_root,omitempty"`
+	Active         *bool       `json:"active,omitempty"`
+	Type           string      `json:"type,omitempty"`
+	APIKeyFile     string      `json:"api_key_file,omitempty"`
+	APIKeyRef      string      `json:"api_key_ref,omitempty"`
+	APIKeyVaultRef string      `json:"api_key_vault_ref,omitempty"`
+	APIKey         string      `json:"-"`
+	ID             string      `json:"-"`
+	Target         *url.URL    `json:"-"`
 }
 
 type Config struct {
@@ -151,6 +154,9 @@ func load(path string, secrets map[string]string, resolve bool) (*Config, error)
 		if m.Type != "web" && m.Type != "api" {
 			return nil, errors.New("invalid mapping type")
 		}
+		if m.RewriteOrigin && m.Type != "web" {
+			return nil, errors.New("origin rewriting requires a web mapping")
+		}
 		if m.LANWebPort != 0 {
 			if !c.LANHTTP || c.Private != nil || m.Type != "web" || m.LANWebPort < 1 || m.LANWebPort > 65535 || m.LANWebPort == p {
 				return nil, errors.New("invalid LAN web port")
@@ -159,6 +165,14 @@ func load(path string, secrets map[string]string, resolve bool) (*Config, error)
 				if c.Mappings[j].LANWebPort == m.LANWebPort {
 					return nil, errors.New("duplicate LAN web port")
 				}
+			}
+		}
+		if m.HTTPS != nil {
+			if m.LANWebPort == 0 || m.Type != "web" || c.Private != nil {
+				return nil, errors.New("service HTTPS requires a dedicated LAN web port")
+			}
+			if err := m.HTTPS.Validate(host); err != nil {
+				return nil, err
 			}
 		}
 		if err := ValidateWebHost(m.PublicHost, m.Type); err != nil {

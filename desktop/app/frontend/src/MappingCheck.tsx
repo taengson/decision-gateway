@@ -41,7 +41,7 @@ export function MappingCheck({mapping,gatewayHTTPS,rootOwner,disabled,onChooseRo
    {!!r.auth.length&&<p className="field-help">서버가 알린 인증 방식: {r.auth.join(', ')} · 로그인은 검사하지 않았습니다.</p>}
    {r.findings.map(f=><p key={f.code} className={`check-finding ${f.level}`}><span>{f.level==='warning'?'확인 필요':f.level==='error'?'오류':'안내'}</span>{f.message}</p>)}
    {!!r.redirects&&<p className="field-help">같은 출처의 주소 이동 {r.redirects}회 확인</p>}
-   {!!r.root_references&&!mapping.web_root&&!mapping.public_host&&<div className="mapping-check-advice"><strong>Gateway 기본 웹앱 설정 검토</strong>{rootOwner?<p>현재 {rootOwner}이(가) 루트를 사용 중입니다. 두 앱의 루트 요청을 동시에 구분할 수 없어 자동 전환하지 않습니다.</p>:<><p>기본 웹앱으로 선택할 수 있습니다. 정적 단서에 따른 제안이며 전체 사이트 동작을 보장하지 않습니다.</p><button type="button" disabled={disabled||stale||pending} onClick={onChooseRoot}>기본 웹앱으로 선택</button></>}</div>}
+   {!!r.root_references&&!mapping.web_root&&!mapping.public_host&&!mapping.lan_web_port&&<div className="mapping-check-advice"><strong>Gateway 기본 웹앱 설정 검토</strong>{rootOwner?<p>현재 {rootOwner}이(가) 루트를 사용 중입니다. 두 앱의 루트 요청을 동시에 구분할 수 없어 자동 전환하지 않습니다.</p>:<><p>기본 웹앱으로 선택할 수 있습니다. 정적 단서에 따른 제안이며 전체 사이트 동작을 보장하지 않습니다.</p><button type="button" disabled={disabled||stale||pending} onClick={onChooseRoot}>기본 웹앱으로 선택</button></>}</div>}
    {r.limited&&<p className="field-help">시간·용량 제한 또는 읽기 실패로 일부만 검사했습니다.</p>}
    <p className="field-help">편집 중 주소에 직접 접속한 비인증 검사입니다. 실행 중인 Gateway·저장 설정·보관함은 변경하지 않습니다.{stale?' 위 결과는 이전 입력값의 결과입니다.':''}</p>
   </div>}

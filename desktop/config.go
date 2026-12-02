@@ -3,6 +3,7 @@ package desktop
 import (
 	"bytes"
 	"crypto/sha256"
+	gatewayconfig "decision-gateway/internal/config"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -27,19 +28,24 @@ type Decision struct {
 	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
 }
 type Mapping struct {
-	LANWebPort     int    `json:"lan_web_port,omitempty"`
-	PublicHost     string `json:"public_host,omitempty"`
-	EntryPath      string `json:"entry_path,omitempty"`
-	Prefix         string `json:"prefix"`
-	TargetURL      string `json:"target_url"`
-	Criteria       string `json:"criteria,omitempty"`
-	WebRoot        bool   `json:"web_root,omitempty"`
-	Active         *bool  `json:"active,omitempty"`
-	Type           string `json:"type,omitempty"`
-	APIKeyFile     string `json:"api_key_file,omitempty"`
-	APIKeyRef      string `json:"api_key_ref,omitempty"`
-	APIKeyVaultRef string `json:"api_key_vault_ref,omitempty"`
+	Name           string      `json:"name,omitempty"`
+	RewriteOrigin  bool        `json:"rewrite_origin,omitempty"`
+	HTTPS          *ServiceTLS `json:"https,omitempty"`
+	LANWebPort     int         `json:"lan_web_port,omitempty"`
+	PublicHost     string      `json:"public_host,omitempty"`
+	EntryPath      string      `json:"entry_path,omitempty"`
+	Prefix         string      `json:"prefix"`
+	TargetURL      string      `json:"target_url"`
+	Criteria       string      `json:"criteria,omitempty"`
+	WebRoot        bool        `json:"web_root,omitempty"`
+	Active         *bool       `json:"active,omitempty"`
+	Type           string      `json:"type,omitempty"`
+	APIKeyFile     string      `json:"api_key_file,omitempty"`
+	APIKeyRef      string      `json:"api_key_ref,omitempty"`
+	APIKeyVaultRef string      `json:"api_key_vault_ref,omitempty"`
 }
+type ServiceTLS = gatewayconfig.ServiceTLS
+
 type Private struct {
 	LegacyHTTP      bool     `json:"http,omitempty"`
 	AccessPolicyRef string   `json:"access_policy_ref,omitempty"`
@@ -71,6 +77,16 @@ func Import(source, tlsDir string) (Config, error) {
 		return Config{}, ErrInvalid
 	}
 	for i := range c.Mappings {
+		if h := c.Mappings[i].HTTPS; h != nil {
+			for _, path := range []*string{&h.CertFile, &h.KeyFile, &h.CAFile} {
+				if *path != "" && !filepath.IsAbs(*path) {
+					if !filepath.IsAbs(tlsDir) {
+						return Config{}, errors.New("absolute TLS base directory confirmation required")
+					}
+					*path = filepath.Join(tlsDir, *path)
+				}
+			}
+		}
 		p := c.Mappings[i].APIKeyFile
 		if p != "" && !filepath.IsAbs(p) {
 			c.Mappings[i].APIKeyFile = filepath.Join(filepath.Dir(source), p)
@@ -144,6 +160,9 @@ func uniqueJSON(b []byte) error {
 
 func encode(c Config) ([]byte, error) {
 	for _, m := range c.Mappings {
+		if m.HTTPS != nil && (!filepath.IsAbs(m.HTTPS.CertFile) || !filepath.IsAbs(m.HTTPS.KeyFile) || (m.HTTPS.CAFile != "" && !filepath.IsAbs(m.HTTPS.CAFile))) {
+			return nil, ErrInvalid
+		}
 		if m.APIKeyFile != "" && !filepath.IsAbs(m.APIKeyFile) {
 			return nil, ErrInvalid
 		}
@@ -172,6 +191,9 @@ func fingerprintsWithReader(c Config, read func(string) (string, error)) (map[st
 func fingerprintConfig(c Config, read func(string) (string, error), resolve bool) (map[string]string, error) {
 	paths := []string{}
 	for _, m := range c.Mappings {
+		if m.HTTPS != nil {
+			paths = append(paths, m.HTTPS.CertFile, m.HTTPS.KeyFile)
+		}
 		if m.APIKeyFile != "" {
 			paths = append(paths, m.APIKeyFile)
 		}

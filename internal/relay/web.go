@@ -13,6 +13,57 @@ func within(path, prefix string) bool {
 	return prefix == "" || prefix == "/" || path == prefix || strings.HasPrefix(path, prefix+"/")
 }
 
+// rewriteWebRequestOrigin translates a browser's same-origin request along with
+// the upstream Host. Never turn an unrelated or opaque origin into a trusted one.
+func rewriteWebRequestOrigin(in, out *http.Request, target *url.URL, publicPrefix string) {
+	scheme := "http"
+	if in.TLS != nil {
+		scheme = "https"
+	}
+	sameOrigin := func(u *url.URL) bool {
+		return u != nil && u.User == nil && u.Opaque == "" && strings.EqualFold(u.Scheme, scheme) && strings.EqualFold(u.Host, in.Host)
+	}
+	origins := in.Header.Values("Origin")
+	if len(origins) > 0 {
+		if len(origins) != 1 {
+			return
+		}
+		origin, err := url.Parse(origins[0])
+		if err != nil || !sameOrigin(origin) || origin.Path != "" || origin.RawQuery != "" || origin.ForceQuery || origin.Fragment != "" {
+			return
+		}
+		out.Header.Set("Origin", target.Scheme+"://"+target.Host)
+	}
+	refs := in.Header.Values("Referer")
+	if len(refs) != 1 {
+		return
+	}
+	ref, err := url.Parse(refs[0])
+	if err != nil || !sameOrigin(ref) || validateReferrerPath(ref) != nil {
+		return
+	}
+	if publicPrefix != "" && !within(ref.Path, publicPrefix) {
+		return
+	}
+	rawPath := ref.EscapedPath()
+	ref.Scheme, ref.Host = target.Scheme, target.Host
+	ref.Path = strings.TrimSuffix(target.Path, "/") + strings.TrimPrefix(ref.Path, publicPrefix)
+	ref.RawPath = strings.TrimSuffix(target.EscapedPath(), "/") + strings.TrimPrefix(rawPath, publicPrefix)
+	if ref.Path == "" {
+		ref.Path, ref.RawPath = "/", ""
+	}
+	ref.Fragment, ref.RawFragment = "", ""
+	out.Header.Set("Referer", ref.String())
+}
+
+func validateReferrerPath(ref *url.URL) error {
+	path := ref.EscapedPath()
+	if path == "" {
+		path = "/"
+	}
+	return config.ValidatePath(path)
+}
+
 // webReferrerMapping routes root-relative browser requests from a registered
 // web page back to that web service. Explicit registered request paths retain
 // priority; callers must not use this as authentication or a session binding.

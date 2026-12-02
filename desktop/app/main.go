@@ -76,6 +76,9 @@ func (s *Service) Import(path, tlsDir string) (desktop.Config, error) {
 func (s *Service) Export(c desktop.Config, path string, overwrite bool) error {
 	return desktop.Export(c, path, overwrite)
 }
+func (s *Service) PrepareServiceHTTPS(c desktop.Config, index int) (*desktop.ServiceTLS, error) {
+	return s.manager.PrepareServiceHTTPS(c, index)
+}
 func (s *Service) Check(c desktop.Config) error                 { return s.manager.Check(c) }
 func (s *Service) Save(c desktop.Config) error                  { return s.manager.Save(c) }
 func (s *Service) Apply(c desktop.Config, confirmed bool) error { return s.manager.Apply(c, confirmed) }

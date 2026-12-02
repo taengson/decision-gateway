@@ -244,3 +244,8 @@ section{padding:22px 26px;border-radius:12px}
 .web-advanced-content .web-entry-settings,.web-advanced-content .web-root-setting {max-width:none;margin:0;padding:12px;border:1px solid #e2ebe5;background:#f9fbf9;}
 .web-advanced-content .web-entry-settings label,.web-advanced-content .web-root-setting label {margin:0 0 8px;}
 @media(max-width:650px) {.service-port-address {min-width:140px;}.web-advanced-content {grid-template-columns:1fr;}.web-advanced-content .web-host-settings {grid-column:auto;}.web-advanced-summary {max-width:45%;}}
+
+.service-https{padding:14px 0;border-top:1px solid var(--border,#ddd)}
+.service-https .certificate-path{display:block;overflow-wrap:anywhere;user-select:text}
+.service-https details{margin-top:10px}
+.service-https details>summary{cursor:pointer}

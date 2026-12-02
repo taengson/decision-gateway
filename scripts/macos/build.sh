@@ -67,7 +67,9 @@ tmp=$(mktemp -d "$root/dist/desktop/.desktop-build.XXXXXXXX")
 if [ "$os" = darwin ]; then
     bin="$tmp/Decision Gateway.app/Contents/MacOS"
     mkdir -p "$bin"
-    printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>decision-gateway-desktop</string><key>CFBundleIdentifier</key><string>local.decision-gateway.desktop</string><key>CFBundleName</key><string>Decision Gateway</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleVersion</key><string>1</string><key>LSMinimumSystemVersion</key><string>13.0</string></dict></plist>' > "$tmp/Decision Gateway.app/Contents/Info.plist"
+    mkdir -p "$tmp/Decision Gateway.app/Contents/Resources"
+    cp "$root/desktop/app/assets/AppIcon.icns" "$tmp/Decision Gateway.app/Contents/Resources/AppIcon.icns"
+    printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>decision-gateway-desktop</string><key>CFBundleIdentifier</key><string>local.decision-gateway.desktop</string><key>CFBundleName</key><string>Decision Gateway</string><key>CFBundleIconFile</key><string>AppIcon</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleVersion</key><string>1</string><key>LSMinimumSystemVersion</key><string>13.0</string></dict></plist>' > "$tmp/Decision Gateway.app/Contents/Info.plist"
 else
     bin="$tmp"
 fi

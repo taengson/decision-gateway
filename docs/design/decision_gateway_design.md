@@ -9,6 +9,8 @@ lang: ko-KR
 > **문서 상태:** v0.1 / 초기 개발 설계 초안  
 > **기본 방향:** 단일 애플리케이션 우선, 선택적 외부·내부 Gateway 분리, 비대화형 Decision 모델 사용
 
+> **2026-12-02 현행 구현 안내:** 아래 본문과 Word 설계본은 초기 설계 기준이다. 현재 서비스별 HTTPS·출처 호환·웹/API 목록과 상세 UI는 [매핑 설정 가이드](../usage/service-mapping-guide.md), [접속 관리 현황](access-management-plan.md), [데스크톱 진행 기록](../works/desktop-management-progress.md)을 따른다. 초기 설계의 인증·암호화 목표가 모두 구현됐다는 의미는 아니다.
+
 # 1. 개요 및 핵심 결정
 
 ## 1.1 개발 목적
