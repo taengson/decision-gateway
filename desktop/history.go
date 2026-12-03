@@ -3,6 +3,7 @@ package desktop
 import (
 	"decision-gateway/internal/monitorstore"
 	"errors"
+	"net/netip"
 	"sync"
 	"time"
 )
@@ -22,8 +23,9 @@ type HistoryStatus struct {
 	Path    string `json:"path,omitempty"`
 }
 type HistoryQuery struct {
-	Start time.Time `json:"start"`
-	Hours int       `json:"hours"`
+	Start   time.Time `json:"start"`
+	Hours   int       `json:"hours"`
+	Network string    `json:"network,omitempty"`
 }
 type HistoryResult struct {
 	Hours  []monitorstore.Summary `json:"hours"`
@@ -63,7 +65,7 @@ func (m *Manager) EnableHistory(path string) error {
 	return nil
 }
 func (w *historyWriter) enqueue(e Event, prefix string) {
-	r := monitorstore.Record{Time: e.Time, Started: e.Started, RequestID: e.RequestID, RunID: e.RunID, Service: prefix, ClientIP: e.ClientIP, Method: e.Method, Kind: e.Kind, Status: e.Status, Outcome: e.Outcome, ErrorCode: e.ErrorCode, Stage: e.Stage, DurationNS: e.Duration}
+	r := monitorstore.Record{Source: e.Source, Connect: e.Connect, TLS: e.TLS, TTFB: e.TTFB, Time: e.Time, Started: e.Started, RequestID: e.RequestID, RunID: e.RunID, Service: prefix, ClientIP: e.ClientIP, Method: e.Method, Kind: e.Kind, Status: e.Status, Outcome: e.Outcome, ErrorCode: e.ErrorCode, Stage: e.Stage, DurationNS: e.Duration}
 	select {
 	case w.queue <- r:
 	default:
@@ -115,4 +117,41 @@ func (m *Manager) HistoryHour(t time.Time, offset int) (HistoryPage, error) {
 	}
 	records, more, err := w.store.ReadHour(t, offset, 50)
 	return HistoryPage{Records: records, More: more}, err
+}
+
+// UsageHistory returns only service counts; individual client addresses stay local.
+func (m *Manager) UsageHistory(q HistoryQuery) (UsageResult, error) {
+	if q.Start.IsZero() || q.Hours < 1 || q.Hours > 744 {
+		return UsageResult{}, errors.New("invalid history range")
+	}
+	var network *netip.Prefix
+	if q.Network != "" {
+		prefix, err := netip.ParsePrefix(q.Network)
+		if err != nil {
+			return UsageResult{}, errors.New("올바른 네트워크 대역을 입력하세요. 예: 192.168.10.0/24")
+		}
+		prefix = prefix.Masked()
+		network = &prefix
+	}
+	m.op.Lock()
+	w := m.history
+	m.op.Unlock()
+	if w == nil {
+		return UsageResult{}, errors.New("기록 저장을 사용할 수 없습니다")
+	}
+	result := UsageResult{Hours: make([]monitorstore.UsageHour, 0, q.Hours), Status: m.HistoryStatus()}
+	start := q.Start.UTC().Truncate(time.Hour)
+	for i := 0; i < q.Hours; i++ {
+		hour, err := w.store.Usage(start.Add(time.Duration(i)*time.Hour), network)
+		if err != nil {
+			return UsageResult{}, err
+		}
+		result.Hours = append(result.Hours, hour)
+	}
+	return result, nil
+}
+
+type UsageResult struct {
+	Hours  []monitorstore.UsageHour `json:"hours"`
+	Status HistoryStatus            `json:"status"`
 }

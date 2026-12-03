@@ -8,21 +8,23 @@ import (
 	"time"
 )
 
-// This first stage deliberately keeps a bounded one-hour observation window in
-// memory. Long history stays disabled until the disk store is implemented.
+// Live observations keep a bounded one-hour window. Longer queries use the
+// completed-request disk store in stored_monitoring.go.
 const monitorWindow = time.Hour
 const detailLimit = 5000
 const bucketLimit = 20000
 
 type MonitorQuery struct {
-	Client  string `json:"client"`
-	Error   string `json:"error"`
-	Minute  int64  `json:"minute"`
-	Minutes int    `json:"minutes"`
-	Service string `json:"service"`
-	Outcome string `json:"outcome"`
-	Kind    string `json:"kind"`
-	Offset  int    `json:"offset"`
+	Until   time.Time      `json:"until,omitempty"`
+	Before  *MonitorCursor `json:"before,omitempty"`
+	Client  string         `json:"client"`
+	Error   string         `json:"error"`
+	Minute  int64          `json:"minute"`
+	Minutes int            `json:"minutes"`
+	Service string         `json:"service"`
+	Outcome string         `json:"outcome"`
+	Kind    string         `json:"kind"`
+	Offset  int            `json:"offset"`
 }
 type MonitorRecord struct {
 	Event
@@ -127,6 +129,10 @@ type MonitorClient struct {
 	Last *time.Time `json:"last"`
 }
 type MonitorView struct {
+	Stored         bool             `json:"stored"`
+	BucketMinutes  int              `json:"bucket_minutes"`
+	NextCursor     *MonitorCursor   `json:"next_cursor,omitempty"`
+	StorageError   string           `json:"storage_error,omitempty"`
 	Until          time.Time        `json:"until"`
 	Observed       bool             `json:"observed"`
 	Now            time.Time        `json:"now"`

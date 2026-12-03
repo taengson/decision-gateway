@@ -30,6 +30,25 @@ check_container_connection() {
     fi
 }
 
+# Colima can report that its VM has started before the Docker socket is ready.
+# Reuse a running VM and wait; never stop/delete it to repair a failed probe.
+wait_colima_docker() {
+    attempt=0
+    while [ "$attempt" -lt 30 ]; do
+      [ "$(docker context show 2>/dev/null || true)" = colima ] || {
+        printf '%s\n' '[DG_DOCKER_CONTEXT_CHANGED] Docker 연결이 변경되어 준비를 중단했습니다.' >&2
+        return 1
+      }
+      if check_container_connection >/dev/null 2>&1; then return 0; fi
+      attempt=$((attempt + 1))
+      [ "$attempt" -lt 30 ] || break
+      printf 'Docker 연결 준비 대기 중 (%s/30)\n' "$attempt"
+      sleep 2
+    done
+    printf '%s\n' '[DG_COLIMA_DOCKER_NOT_READY] Colima 시작 후에도 Docker 연결을 확인하지 못했습니다. 모델 관리에서 실행 내용을 확인하세요.' >&2
+    return 1
+}
+
 check_container_memory() {
     runtime=${CONTAINER_RUNTIME:-docker}
     case "$runtime" in
@@ -66,11 +85,12 @@ case "${1:-}" in
     else
       printf '%s\n' '설치된 vllm-sr 런타임을 사용합니다.'
     fi
-    if ! check_container_connection; then
+    if ! check_container_connection >/dev/null 2>&1; then
       if [ "${CONTAINER_RUNTIME:-docker}" = docker ] && command -v docker >/dev/null 2>&1 && [ "$(docker context show 2>/dev/null || true)" = colima ]; then
         printf '%s\n' 'Colima가 준비되지 않아 시작을 시도합니다.'
         /bin/sh "$script_dir/model.sh" start-colima
       else
+        check_container_connection || true
         printf '%s\n' '선택한 컨테이너 런타임을 시작한 후 다시 시도하세요.' >&2
         exit 1
       fi
@@ -80,11 +100,21 @@ case "${1:-}" in
     ;;
   start-colima)
     command -v colima >/dev/null 2>&1 || { printf '%s\n' 'Colima를 찾지 못했습니다.' >&2; exit 1; }
-    printf '%s\n' '기본 Colima 프로필을 시작합니다. 기존 CPU·메모리 설정을 사용합니다.'
-    colima start
-    [ "$(docker context show 2>/dev/null || true)" = colima ] || { printf '%s\n' 'Colima는 시작했지만 현재 Docker 연결이 Colima가 아닙니다. Docker 컨텍스트를 확인하세요.' >&2; exit 1; }
-    check_container_connection
-    printf '%s\n' 'Colima와 Docker 연결을 확인했습니다. 모델 준비 및 실행을 누르세요.'
+    [ "$(docker context show 2>/dev/null || true)" = colima ] || {
+      printf '%s\n' '[DG_DOCKER_CONTEXT_CHANGED] 현재 Docker 연결이 Colima가 아닙니다. 선택한 연결을 확인하세요.' >&2
+      exit 1
+    }
+    if colima status >/dev/null 2>&1; then
+      printf '%s\n' '실행 중인 Colima를 유지하고 Docker 연결을 기다립니다.'
+    else
+      printf '%s\n' '기본 Colima 프로필을 시작합니다. 기존 CPU·메모리 설정을 사용합니다.'
+      if ! colima start; then
+        printf '%s\n' '[DG_COLIMA_START_FAILED] Colima 시작에 실패했습니다. 기존 가상머신과 모델 캐시는 유지됩니다.' >&2
+        exit 1
+      fi
+    fi
+    wait_colima_docker
+    printf '%s\n' 'Colima와 Docker 연결을 확인했습니다.'
     ;;
   configure-colima)
     command -v colima >/dev/null 2>&1 || { printf '%s\n' 'Colima가 필요합니다.' >&2; exit 1; }

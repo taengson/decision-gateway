@@ -394,11 +394,23 @@ func (s *Service) monitorModelFiles(root string, generation uint64, done <-chan 
 
 func modelErrorSummary(action, output string) string {
 	lower := strings.ToLower(output)
-	if strings.Contains(output, "Colima의 Docker에 연결할 수 없습니다") {
-		return "Colima가 중지되었거나 Docker에 연결할 수 없습니다. 아래 Colima 설정에서 시작한 뒤 다시 시도하세요."
+	// Terminal stage markers take precedence over earlier recoverable probes.
+	if strings.Contains(output, "[DG_DOCKER_CONTEXT_CHANGED]") {
+		return "Docker 연결이 준비 중 변경되었습니다. 모델 관리에서 선택한 연결을 확인하세요."
 	}
+	if strings.Contains(output, "[DG_COLIMA_START_FAILED]") {
+		return "Colima 가상머신을 시작하지 못했습니다. 모델 관리의 실행 내용에서 원인을 확인하세요. 기존 데이터는 유지됩니다."
+	}
+	if strings.Contains(output, "[DG_COLIMA_DOCKER_NOT_READY]") {
+		return "Colima의 Docker 연결이 아직 준비되지 않았습니다. 모델 관리에서 상태와 실행 내용을 확인한 뒤 다시 시도하세요."
+	}
+
 	if (action == "start" || action == "prepare-start") && (strings.Contains(lower, "vllm_srun_ready_timeout") || strings.Contains(lower, "did not become ready within")) {
 		return "모델이 제한시간 안에 준비되지 않았습니다. 다운로드와 CPU 로딩에 시간이 더 필요할 수 있습니다. 기존 파일을 유지하고 다시 시도하세요."
+	}
+
+	if strings.Contains(output, "Colima의 Docker에 연결할 수 없습니다") {
+		return "Colima의 Docker 연결을 확인하지 못했습니다. 모델 관리에서 Colima 상태와 실행 내용을 확인하세요."
 	}
 	if strings.Contains(lower, "another local runtime configuration operation is in progress") {
 		return "다른 런타임 작업이 진행 중입니다. 해당 작업이 끝난 뒤 다시 시도하세요."

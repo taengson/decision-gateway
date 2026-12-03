@@ -1,3 +1,4 @@
+import {modelStartAction} from './startupFlow';
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Call } from '@wailsio/runtime';
@@ -157,7 +158,7 @@ function App() {
       if(p.os==='linux' && p.connected && !p.memory_known){feedbackError('model',p.guidance || '컨테이너 런타임의 사용 가능 메모리를 확인할 수 없어 모델을 준비할 수 없습니다. 런타임 상태를 확인한 뒤 다시 시도하세요.');return;}
       const steps=[!p.runtime_installed ? 'vllm-sr 런타임 설치' : '', !p.connected ? (colimaPending ? 'Colima 시작' : '컨테이너 런타임 확인') : '', '모델 파일을 확인하고 필요하면 다운로드 후 실행'].filter(Boolean);
       if(!p.runtime_installed && !await confirmAction(`다음 작업을 진행합니다:\n${steps.join(' → ')}\n계속하시겠습니까?`)) return;
-      await run(async()=>{await call('ModelActionForModel',p.runtime_installed && p.connected ? 'start' : 'prepare-start',model);setModelStatus(await call<ModelStatus>('ModelStatus'));},'모델 준비를 시작했습니다.','model');
+      await run(async()=>{await call('ModelActionForModel',modelStartAction(p),model);setModelStatus(await call<ModelStatus>('ModelStatus'));},'모델 준비를 시작했습니다.','model');
     } catch(e){feedbackError('model',String(e));} finally {setCheckingModel(false);}
   };
   const runningServices = (status?.services ?? []).map(s=>`${typeName(s.type)} · ${s.prefix}${s.active===false?' (비활성)':''}`);

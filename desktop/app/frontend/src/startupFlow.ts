@@ -4,8 +4,13 @@ export type StepState={state:'idle'|'running'|'waiting'|'ready'|'skipped'|'error
 export type StartupView={state:string;pending_apply:boolean;saved_version?:string};
 type ModelState={busy:boolean;failed:boolean;summary?:string};
 type Availability={reachable:boolean;models:string[]};
-type Prerequisites={os:string;supported:boolean;runtime_installed:boolean;connected:boolean;container_runtime:string;container_context?:string;memory_known:boolean;model_ready:boolean;running_model:string;guidance?:string};
+export type Prerequisites={os:string;supported:boolean;runtime_installed:boolean;connected:boolean;container_runtime:string;container_context?:string;memory_known:boolean;model_ready:boolean;running_model:string;guidance?:string};
 type RPC=<T>(method:string,...args:unknown[])=>Promise<T>;
+// On the Colima path, recheck connectivity at execution time even if a probe
+// just succeeded. The script reuses the VM and does not reinstall the runtime.
+export function modelStartAction(p:Prerequisites):'start'|'prepare-start'{
+ return p.os==='darwin'&&p.container_runtime==='docker'&&p.container_context==='colima'?'prepare-start':p.runtime_installed&&p.connected?'start':'prepare-start';
+}
 export class StartupCancelled extends Error{}
 export type StartupOptions={call:RPC;progress:(step:StartupStep,value:StepState)=>void;unlock:()=>Promise<void>;confirm:(message:string)=>Promise<boolean>;snapshot?:(config:Config)=>void;signal?:AbortSignal;wait?:()=>Promise<void>;now?:()=>number;restart?:boolean};
 const active=(view:StartupView)=>view.state==='running';
@@ -74,7 +79,7 @@ export async function startSavedConfiguration(options:StartupOptions):Promise<Co
       if(p.os==='linux'&&p.connected&&!p.memory_known)throw new Error(p.guidance||'런타임 메모리를 확인할 수 없습니다.');
       if(!p.runtime_installed&&!await confirm('의사결정 모델 실행에 필요한 vllm-sr 런타임을 설치한 뒤 모델을 준비합니다. 계속하시겠습니까?'))throw new StartupCancelled('모델 설치를 취소했습니다.');
       check();update('model','running',colima?'Colima 시작 및 모델 준비 중':'모델 준비 및 실행 중');
-      await call('ModelActionForModel',p.runtime_installed&&p.connected?'start':'prepare-start',model);
+      await call('ModelActionForModel',modelStartAction(p),model);
      }
      await waitModel();
     }

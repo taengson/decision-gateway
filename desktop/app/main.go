@@ -93,11 +93,17 @@ func (s *Service) HistoryStatus() desktop.HistoryStatus { return s.manager.Histo
 func (s *Service) MonitoringHistory(q desktop.HistoryQuery) (desktop.HistoryResult, error) {
 	return s.manager.MonitoringHistory(q)
 }
+func (s *Service) UsageHistory(q desktop.HistoryQuery) (desktop.UsageResult, error) {
+	return s.manager.UsageHistory(q)
+}
 func (s *Service) HistoryHour(t time.Time, offset int) (desktop.HistoryPage, error) {
 	return s.manager.HistoryHour(t, offset)
 }
 func (s *Service) MappingIssues(c desktop.Config) []desktop.MappingIssue {
 	return desktop.MappingIssues(c)
+}
+func (s *Service) StoredRequestMonitoring(q desktop.MonitorQuery) (desktop.MonitorView, error) {
+	return s.manager.StoredRequestMonitoring(q)
 }
 func (s *Service) RequestMonitoring(q desktop.MonitorQuery) desktop.MonitorView {
 	return s.manager.RequestMonitoring(q)

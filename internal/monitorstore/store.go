@@ -17,6 +17,10 @@ import (
 // Record is deliberately an allowlist: URLs, headers, bodies and credentials
 // are not accepted by the storage API.
 type Record struct {
+	Source     string    `json:"status_source,omitempty"`
+	Connect    *int64    `json:"connect_ns,omitempty"`
+	TLS        *int64    `json:"tls_ns,omitempty"`
+	TTFB       *int64    `json:"upstream_ttfb_ns,omitempty"`
 	Time       time.Time `json:"time"`
 	Started    time.Time `json:"started_at"`
 	RequestID  string    `json:"request_id"`

@@ -102,3 +102,16 @@ test('a completed model task with no response never proceeds to gateway start',a
  const f=fixture({unlocked:true});let time=0;f.options.now=()=>time;f.options.wait=async()=>{time+=10000;f.state.job=false;};
  await assert.rejects(startSavedConfiguration(f.options),/모델 작업은 끝났지만/);assert.equal(f.calls.some(c=>c.method==='Start'),false);
 });
+test('Colima uses the readiness path even after a successful connectivity probe',async()=>{
+ const f=fixture({unlocked:true});const original=f.options.call;
+ f.options.call=async(method,...args)=>method==='ModelPrerequisites'?{supported:true,runtime_installed:true,connected:true,os:'darwin',container_runtime:'docker',container_context:'colima',memory_known:true,model_ready:false,running_model:''}:original(method,...args);
+ await startSavedConfiguration(f.options);
+ assert.deepEqual(f.calls.find(c=>c.method==='ModelActionForModel').args,['prepare-start',model]);
+ assert.equal(f.state.running,true);
+});
+test('other Docker contexts retain the normal startup path',async()=>{
+ const f=fixture({unlocked:true});const original=f.options.call;
+ f.options.call=async(method,...args)=>method==='ModelPrerequisites'?{supported:true,runtime_installed:true,connected:true,os:'darwin',container_runtime:'docker',container_context:'desktop-linux',memory_known:true,model_ready:false,running_model:''}:original(method,...args);
+ await startSavedConfiguration(f.options);
+ assert.deepEqual(f.calls.find(c=>c.method==='ModelActionForModel').args,['start',model]);
+});

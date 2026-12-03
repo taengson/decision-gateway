@@ -34,3 +34,28 @@ func TestHistoryPersistsAcrossReopen(t *testing.T) {
 		t.Fatalf("unexpected page %+v %v", page, err)
 	}
 }
+
+func TestUsageHistoryFiltersAndBoundaries(t *testing.T) {
+	manager := &Manager{}
+	if err := manager.EnableHistory(filepath.Join(t.TempDir(), "logs")); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 2, 23, 0, 0, 0, time.UTC)
+	for i, ip := range []string{"192.168.1.1", "192.168.2.1"} {
+		manager.history.enqueue(Event{Time: at.Add(time.Duration(i) * time.Hour), Telemetry: events.Telemetry{ClientIP: ip}}, "/web")
+	}
+	manager.history.close()
+	got, err := manager.UsageHistory(HistoryQuery{Start: at, Hours: 2, Network: "192.168.1.99/24"})
+	if err != nil || len(got.Hours) != 2 || got.Hours[0].Services["/web"] != 1 || len(got.Hours[1].Services) != 0 {
+		t.Fatalf("usage: %+v %v", got, err)
+	}
+	all, err := manager.UsageHistory(HistoryQuery{Start: at, Hours: 2})
+	if err != nil || all.Hours[1].Services["/web"] != 1 {
+		t.Fatalf("all: %+v %v", all, err)
+	}
+	for _, q := range []HistoryQuery{{Start: at, Hours: 1, Network: "invalid"}, {Start: at, Hours: 745}, {Hours: 1}} {
+		if _, err := manager.UsageHistory(q); err == nil {
+			t.Fatalf("invalid query accepted: %+v", q)
+		}
+	}
+}
