@@ -23,6 +23,10 @@ var assets embed.FS
 
 type Service struct {
 	manager             *desktop.Manager
+	haMu                sync.Mutex
+	haProcess           *haRun
+	haError             string
+	haConfigDir         string
 	diagMu              sync.Mutex
 	diagCancel          func()
 	diagID              string
@@ -160,6 +164,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	service := &Service{manager: manager}
+	defer service.stopHAProxy()
 	var app *application.App
 	var asking atomic.Bool
 	requestQuit := func() bool {
@@ -183,7 +189,7 @@ func main() {
 	}
 	app = application.New(application.Options{
 		Name:       "Decision Gateway",
-		Services:   []application.Service{application.NewService(&Service{manager: manager})},
+		Services:   []application.Service{application.NewService(service)},
 		Assets:     application.AssetOptions{Handler: application.AssetFileServerFS(content)},
 		Mac:        application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
 		ShouldQuit: requestQuit,
