@@ -75,9 +75,13 @@ macOS·Ubuntu용 데스크톱 앱과 Windows CLI를 제공합니다. Linux 필�
 
 현재 개발 중이며 Gateway 자체 사용자 인증은 아직 지원하지 않습니다. 플랫폼별 검증 범위와 미완료 기능은 [남은 작업](docs/works/remaining-work-2026-11-25.md)에 정리되어 있습니다.
 
+## 앞으로의 방향
+
+Decision Gateway의 기본 웹·로컬 LLM API 중계를 간결하게 제공하고, 필요할 때 외부 프로그램을 선택·설치·연결하여 확장하는 방향을 계획하고 있습니다. 확장 프로그램 목록과 설치 지원은 **아직 구현되지 않았습니다**. 구성과 검토 과제는 [기본 중계와 선택형 확장 방향](docs/design/base-gateway-and-extensions.md)을 참고하세요.
+
 ## 더 알아보기
 
 - [서비스 등록·접속 방식·HTTPS](docs/usage/service-mapping-guide.md)
 - [로컬 모델 관리](models/README.md) · [API 키 보관함](docs/design/api-key-vault.md)
 - [요청 현황·사용량과 저장 정책](docs/design/request-monitoring-plan.md)
-- [설계와 구조](docs/design/decision_gateway_design.md) · [작업 기록](docs/works/desktop-management-progress.md)
+- [설계와 구조](docs/design/decision_gateway_design.md) · [선택형 확장 방향](docs/design/base-gateway-and-extensions.md) · [작업 기록](docs/works/desktop-management-progress.md)

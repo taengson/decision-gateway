@@ -2,7 +2,13 @@
 
 [작업 계획](../design/desktop-management-plan.md) · [CLI·Linux 배포 준비 진행 기록](implementation-02-progress.md)
 
-## 현재 상태: 부분 구현 / GUI 인수 미완료
+## 2026-12-11: 실험 보존과 제품 방향
+
+HAProxy 실험 코드와 검증 기록은 `codex/haproxy-experiment` 브랜치에 별도로 보존하고 `main`에는 포함하지 않는다. 실험에서 새 웹 설정은 모델 서비스 찾기·통합 모니터링과 연결되지 않았고 실제 GUI·서비스 전체 인수는 남았다. 실험 기록은 해당 브랜치의 `docs/codex/haproxy-experiment/progress.md`를 참고한다.
+
+이후 목표는 기본 웹·로컬 LLM API 중계를 간결하게 제공하고 필요한 외부 프로그램을 목록에서 선택해 설치·연결하도록 지원하는 것이다. 이는 논의된 제품 방향이며 새 기본 화면·확장 목록·설치 지원은 아직 구현되지 않았다. [기본 중계와 선택형 확장 방향](../design/base-gateway-and-extensions.md)
+
+## 2026-12-02 당시 상태: 부분 구현 / GUI 인수 미완료
 
 2026-12-02 현행: 서비스별 HTTPS·인증서 재사용/생성, 매핑별 로그인 출처 호환과 웹/API 그룹 목록·선택 상세를 구현했다. myBee 로그인·후속 동작은 사용자가 확인했고, 새 UI는 분리 브라우저에서 검증했다. 새 디자인의 네이티브 전체 인수·원격 신뢰 배포·장시간/대규모 세션은 남는다. [사용 가이드](../usage/service-mapping-guide.md)와 문서 마지막의 같은 날짜 기록을 우선 확인한다.
 
