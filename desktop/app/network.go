@@ -119,6 +119,111 @@ type DefaultRoute struct {
 	Scoped    bool   `json:"scoped"`
 }
 
+// GatewayOption is a next hop observed in the operating system routing table.
+// It is not a discovery of every router reachable on a local subnet.
+type GatewayOption struct {
+	Gateway   string `json:"gateway"`
+	Interface string `json:"interface"`
+}
+
+func parseNetworkGateways(goos string, data []byte) ([]GatewayOption, error) {
+	var candidates []GatewayOption
+	switch goos {
+	case "darwin":
+		for _, line := range strings.Split(string(data), "\n") {
+			f := strings.Fields(line)
+			if len(f) >= 4 && strings.Contains(f[2], "U") && strings.Contains(f[2], "G") {
+				candidates = append(candidates, GatewayOption{Gateway: f[1], Interface: f[3]})
+			}
+		}
+	case "linux":
+		var routes []struct {
+			Gateway string   `json:"gateway"`
+			Dev     string   `json:"dev"`
+			Type    string   `json:"type"`
+			Flags   []string `json:"flags"`
+		}
+		if err := json.Unmarshal(data, &routes); err != nil || routes == nil {
+			return nil, errors.New("라우트 목록 형식 오류")
+		}
+		for _, r := range routes {
+			if r.Type != "" && r.Type != "unicast" {
+				continue
+			}
+			linkDown := false
+			for _, flag := range r.Flags {
+				if flag == "linkdown" {
+					linkDown = true
+				}
+			}
+			if !linkDown {
+				candidates = append(candidates, GatewayOption{Gateway: r.Gateway, Interface: r.Dev})
+			}
+		}
+	default:
+		return nil, errors.New("이 운영체제에서는 게이트웨이 조회를 지원하지 않습니다")
+	}
+	result := []GatewayOption{}
+	seen := map[string]bool{}
+	for _, item := range candidates {
+		ip, err := netip.ParseAddr(item.Gateway)
+		if err != nil || !ip.Is4() || !ip.IsPrivate() || item.Interface == "" {
+			continue
+		}
+		item.Gateway = ip.String()
+		key := item.Gateway + "\x00" + item.Interface
+		if !seen[key] {
+			seen[key] = true
+			result = append(result, item)
+		}
+	}
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].Gateway == result[j].Gateway {
+			return result[i].Interface < result[j].Interface
+		}
+		return result[i].Gateway < result[j].Gateway
+	})
+	return result, nil
+}
+
+// NetworkGateways returns configured IPv4 next hops on active interfaces.
+func (s *Service) NetworkGateways() ([]GatewayOption, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	var output []byte
+	var err error
+	switch runtime.GOOS {
+	case "darwin":
+		output, err = systemRouteCommand(ctx, "/usr/sbin/netstat", "-rn", "-f", "inet")
+	case "linux":
+		output, err = systemRouteCommand(ctx, "ip", "-j", "-4", "route", "show", "table", "all")
+	default:
+		return nil, errors.New("이 운영체제에서는 게이트웨이 조회를 지원하지 않습니다")
+	}
+	if err != nil {
+		return nil, errors.New("현재 게이트웨이를 확인하지 못했습니다")
+	}
+	options, err := parseNetworkGateways(runtime.GOOS, output)
+	if err != nil {
+		return nil, errors.New("현재 게이트웨이를 확인하지 못했습니다")
+	}
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		return nil, errors.New("네트워크 인터페이스를 확인하지 못했습니다")
+	}
+	active := map[string]bool{}
+	for _, iface := range interfaces {
+		active[iface.Name] = iface.Flags&net.FlagUp != 0 && iface.Flags&net.FlagLoopback == 0
+	}
+	filtered := make([]GatewayOption, 0, len(options))
+	for _, option := range options {
+		if active[option.Interface] {
+			filtered = append(filtered, option)
+		}
+	}
+	return filtered, nil
+}
+
 func parseDefaultRoutes(goos, output string) []DefaultRoute {
 	routes := []DefaultRoute{}
 	for _, line := range strings.Split(output, "\n") {
@@ -398,16 +503,28 @@ func exactDarwinRoutes(data string) map[string][]string {
 	return result
 }
 func routeStatuses(goos string, command routeCommand, plans []RoutePlan) ([]RouteStatus, error) {
-	if goos != "darwin" {
-		return nil, errors.New("라우트 목록 비교 및 적용은 현재 macOS에서만 지원합니다")
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
-	out, err := command(ctx, "/usr/sbin/netstat", "-rn", "-f", "inet")
+	var out []byte
+	var err error
+	var routes map[string][]string
+	switch goos {
+	case "darwin":
+		out, err = command(ctx, "/usr/sbin/netstat", "-rn", "-f", "inet")
+		if err == nil {
+			routes = exactDarwinRoutes(string(out))
+		}
+	case "linux":
+		out, err = command(ctx, "ip", "-j", "-4", "route", "show", "table", "all")
+		if err == nil {
+			routes, err = exactLinuxRoutes(out)
+		}
+	default:
+		return nil, errors.New("라우트 목록 비교 및 적용은 macOS와 Linux에서만 지원합니다")
+	}
 	if err != nil {
 		return nil, errors.New("현재 라우트 목록을 읽지 못했습니다")
 	}
-	routes := exactDarwinRoutes(string(out))
 	result := make([]RouteStatus, 0, len(plans))
 	for _, p := range plans {
 		info := routeLookup(goos, command, strings.Split(p.Network, "/")[0])
@@ -427,6 +544,63 @@ func routeStatuses(goos string, command routeCommand, plans []RoutePlan) ([]Rout
 		result = append(result, info)
 	}
 	return result, nil
+}
+
+// exactLinuxRoutes treats routes in other tables, multipath and non-unicast
+// routes as conflicts. A default or merely selected route is never an exact match.
+func exactLinuxRoutes(data []byte) (map[string][]string, error) {
+	var entries []struct {
+		Dst      string          `json:"dst"`
+		Gateway  string          `json:"gateway"`
+		Table    json.RawMessage `json:"table"`
+		Type     string          `json:"type"`
+		Nexthops json.RawMessage `json:"nexthops"`
+		Via      json.RawMessage `json:"via"`
+	}
+	if err := json.Unmarshal(data, &entries); err != nil {
+		return nil, err
+	}
+	if entries == nil {
+		return nil, errors.New("invalid route table")
+	}
+	routes := make(map[string][]string)
+	for _, entry := range entries {
+		if entry.Dst == "" || entry.Dst == "default" {
+			continue
+		}
+		dst := entry.Dst
+		if !strings.Contains(dst, "/") {
+			dst += "/32"
+		}
+		prefix, err := netip.ParsePrefix(dst)
+		if err != nil || !prefix.Addr().Is4() {
+			continue
+		}
+		table := strings.Trim(string(entry.Table), `"`)
+		gateway := entry.Gateway
+		if (table != "" && table != "main" && table != "254") || (entry.Type != "" && entry.Type != "unicast") || len(entry.Nexthops) > 0 || len(entry.Via) > 0 || gateway == "" {
+			gateway = "<conflict>"
+		}
+		routes[prefix.Masked().String()] = append(routes[prefix.Masked().String()], gateway)
+	}
+	return routes, nil
+}
+
+// addLinuxRoutes uses discrete argv entries and kernel add semantics; it never
+// invokes a shell or replaces an existing route. Each add requires authorization.
+func addLinuxRoutes(ctx context.Context, command routeCommand, ipPath string, statuses []RouteStatus) error {
+	if _, err := routeCommands(statuses); err != nil {
+		return err
+	}
+	for _, status := range statuses {
+		if status.State != "missing" {
+			continue
+		}
+		if _, err := command(ctx, "pkexec", ipPath, "-4", "route", "add", status.Network, "via", status.Gateway); err != nil {
+			return errors.New("관리자 인증이 취소됐거나 Linux 라우트 추가에 실패했습니다. 이미 추가된 경로가 있을 수 있으니 현재 경로를 다시 확인하세요")
+		}
+	}
+	return nil
 }
 func (s *Service) RouteStatuses(plans []RoutePlan) ([]RouteStatus, error) {
 	plans, err := normalizeRoutes(plans)
@@ -461,8 +635,8 @@ func routeCommands(statuses []RouteStatus) ([]string, error) {
 func (s *Service) ApplySavedRoutes() ([]RouteStatus, error) {
 	routePlansMu.Lock()
 	defer routePlansMu.Unlock()
-	if runtime.GOOS != "darwin" {
-		return nil, errors.New("라우트 적용은 현재 macOS에서만 지원합니다")
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		return nil, errors.New("라우트 적용은 macOS와 Linux에서만 지원합니다")
 	}
 	path, err := routePlanPath()
 	if err != nil {
@@ -482,6 +656,21 @@ func (s *Service) ApplySavedRoutes() ([]RouteStatus, error) {
 	}
 	if len(commands) == 0 {
 		return statuses, nil
+	}
+	if runtime.GOOS == "linux" {
+		ipPath, err := exec.LookPath("ip")
+		if err != nil {
+			return nil, errors.New("ip 명령을 찾을 수 없습니다. iproute2 설치를 확인하세요")
+		}
+		if _, err := exec.LookPath("pkexec"); err != nil {
+			return nil, errors.New("관리자 인증을 위한 pkexec를 찾을 수 없습니다")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		if err := addLinuxRoutes(ctx, systemRouteCommand, ipPath, statuses); err != nil {
+			return nil, err
+		}
+		return routeStatuses(runtime.GOOS, systemRouteCommand, plans)
 	}
 	script := "set +e; " + strings.Join(commands, "; ") + "; exit 0"
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)

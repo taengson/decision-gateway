@@ -36,6 +36,26 @@ func TestParseDefaultRoutesKeepsScopedRoutesDistinct(t *testing.T) {
 	}
 }
 
+func TestParseNetworkGateways(t *testing.T) {
+	tests := []struct {
+		os   string
+		data string
+		want []GatewayOption
+	}{
+		{"darwin", "Destination Gateway Flags Netif\ndefault 192.168.50.1 UGSc en0\n192.168.20 192.168.50.1 UGSc en0\ndefault 172.16.0.1 UGScIg en1\n192.168.50 link#8 UCS en0\n", []GatewayOption{{Gateway: "172.16.0.1", Interface: "en1"}, {Gateway: "192.168.50.1", Interface: "en0"}}},
+		{"linux", `[{"dst":"default","gateway":"192.168.50.1","dev":"eth0"},{"dst":"192.168.20.0/24","gateway":"192.168.50.1","dev":"eth0"},{"dst":"default","gateway":"172.16.0.1","dev":"eth1"},{"dst":"10.0.0.0/8","gateway":"10.1.1.1","dev":"eth2","flags":["linkdown"]},{"dst":"10.2.0.0/16","dev":"eth3"}]`, []GatewayOption{{Gateway: "172.16.0.1", Interface: "eth1"}, {Gateway: "192.168.50.1", Interface: "eth0"}}},
+	}
+	for _, tc := range tests {
+		got, err := parseNetworkGateways(tc.os, []byte(tc.data))
+		if err != nil || !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("%s: got %#v err %v", tc.os, got, err)
+		}
+	}
+	if _, err := parseNetworkGateways("linux", []byte("null")); err == nil {
+		t.Fatal("accepted missing route table")
+	}
+}
+
 func TestNormalizeRoutes(t *testing.T) {
 	got, err := normalizeRoutes([]RoutePlan{{"192.168.20.10/24", "192.168.50.1"}})
 	if err != nil || !reflect.DeepEqual(got, []RoutePlan{{"192.168.20.0/24", "192.168.50.1"}}) {
@@ -111,5 +131,51 @@ func TestRouteCommandsNeverOverwriteAndRejectUnsafeArguments(t *testing.T) {
 	statuses[1].Gateway = "192.168.50.1;touch /tmp/x"
 	if _, err := routeCommands(statuses); err == nil {
 		t.Fatal("accepted shell metacharacters")
+	}
+}
+
+func TestLinuxRouteComparisonUsesExactEntryAndConservativeConflicts(t *testing.T) {
+	command := func(_ context.Context, name string, args ...string) ([]byte, error) {
+		if name != "ip" {
+			return nil, errors.New("unexpected command")
+		}
+		if len(args) > 0 && args[0] == "-j" {
+			return []byte(`[{"dst":"default","gateway":"192.168.50.1"},{"dst":"192.168.20.0/24","gateway":"192.168.50.1","dev":"eth1"},{"dst":"192.168.30.0/24","gateway":"192.168.50.2","dev":"eth1"},{"dst":"192.168.40.0/24","gateway":"192.168.50.1","table":"100"},{"dst":"192.168.60.0/24","nexthops":[{"gateway":"192.168.50.1"}]}]`), nil
+		}
+		return []byte("192.168.20.1 via 192.168.50.1 dev eth1 src 192.168.50.8\n"), nil
+	}
+	plans := []RoutePlan{{"192.168.20.0/24", "192.168.50.1"}, {"192.168.30.0/24", "192.168.50.1"}, {"192.168.40.0/24", "192.168.50.1"}, {"192.168.50.0/24", "192.168.50.1"}, {"192.168.60.0/24", "192.168.50.1"}}
+	got, err := routeStatuses("linux", command, plans)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"applied", "conflict", "conflict", "missing", "conflict"} {
+		if got[i].State != want {
+			t.Fatalf("%d: %+v", i, got[i])
+		}
+	}
+	if _, err := exactLinuxRoutes([]byte("null")); err == nil {
+		t.Fatal("accepted null routing table")
+	}
+}
+
+func TestLinuxRouteAddUsesArgvAndStopsOnError(t *testing.T) {
+	var calls [][]string
+	command := func(_ context.Context, name string, args ...string) ([]byte, error) {
+		calls = append(calls, append([]string{name}, args...))
+		return nil, errors.New("authentication canceled")
+	}
+	statuses := []RouteStatus{{Network: "192.168.20.0/24", Gateway: "192.168.50.1", State: "applied"}, {Network: "192.168.30.0/24", Gateway: "192.168.50.1", State: "missing"}, {Network: "192.168.40.0/24", Gateway: "192.168.50.1", State: "missing"}}
+	if err := addLinuxRoutes(context.Background(), command, "/usr/sbin/ip", statuses); err == nil {
+		t.Fatal("ignored failure")
+	}
+	want := [][]string{{"pkexec", "/usr/sbin/ip", "-4", "route", "add", "192.168.30.0/24", "via", "192.168.50.1"}}
+	if !reflect.DeepEqual(calls, want) {
+		t.Fatalf("got %#v", calls)
+	}
+	calls = nil
+	statuses[0].State = "conflict"
+	if err := addLinuxRoutes(context.Background(), command, "/usr/sbin/ip", statuses); err == nil || len(calls) != 0 {
+		t.Fatal("started with conflict")
 	}
 }

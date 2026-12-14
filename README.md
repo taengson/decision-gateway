@@ -27,7 +27,7 @@
 </td>
 <td width="50%" valign="top">
 <strong>라우트 관리</strong>
-<p>네트워크 경로를 확인하고 macOS에서 필요한 경로를 추가합니다.</p>
+<p>네트워크 경로를 확인하고 필요한 경로를 추가합니다.</p>
 <a href="docs/screenshots/routes.jpg"><img src="docs/screenshots/routes.jpg" alt="네트워크 인터페이스와 등록 라우트" width="480"></a>
 </td>
 </tr>

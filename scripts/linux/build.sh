@@ -68,7 +68,9 @@ else
 fi
 (cd "$root" && GOTOOLCHAIN=local go build -o "$bin/decision-gateway" ./cmd/decision-gateway)
 (cd "$root/desktop/app/frontend" && npm ci && npm run build)
-(cd "$root/desktop/app" && GOTOOLCHAIN=local go build -tags production -o "$bin/decision-gateway-desktop" .)
+# Wails 3.1's GTK4 C code uses deprecated X11 accessors. Suppress that
+# warning category only for the desktop cgo build; errors remain visible.
+(cd "$root/desktop/app" && GOTOOLCHAIN=local CGO_CFLAGS="${CGO_CFLAGS:-} -Wno-deprecated-declarations" go build -tags production -o "$bin/decision-gateway-desktop" .)
 if [ -e "$out" ]; then
     backup=$(mktemp -d "$root/dist/desktop/.previous-$os-$arch.XXXXXXXX")
     rmdir "$backup"

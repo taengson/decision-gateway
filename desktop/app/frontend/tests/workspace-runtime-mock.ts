@@ -25,6 +25,7 @@ export const Call={ByName:async(name:string,...args:any[])=>{
   case 'Start':running=true;return;
   case 'Stop':running=false;return;
   case 'RoutePlans':case 'RouteStatuses':case 'NetworkInterfaces':case 'DefaultNetworkRoutes':return [];
+  case 'NetworkGateways':return [{interface:'en0',gateway:'192.168.50.1'},{interface:'en1',gateway:'172.16.0.1'}];
   case 'NetworkAddresses':return [{interface:'fixture',address:'172.16.100.205',cidr:'172.16.100.0/24',loopback:false}];
   case 'MappingIssues':return args[0].mappings.flatMap((m:any,index:number)=>!m.target_url?[{index,prefix:m.prefix,field:'target_url',message:'대상 URL을 입력하세요.'}]:m.entry_path&&!m.entry_path.startsWith('/')?[{index,prefix:m.prefix,field:'entry_path',message:'시작 페이지는 /로 시작해야 합니다.'}]:[]);
   case 'Save':config=structuredClone(args[0]);return;
