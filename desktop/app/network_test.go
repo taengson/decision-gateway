@@ -110,7 +110,7 @@ func TestRouteLookupAndMissingFile(t *testing.T) {
 	if err != nil || len(p) != 0 {
 		t.Fatal(p, err)
 	}
-	if _, err = routeStatuses("windows", command, nil); err == nil || !strings.Contains(err.Error(), "macOS") {
+	if _, err = routeStatuses("unsupported", command, nil); err == nil || !strings.Contains(err.Error(), "macOS") {
 		t.Fatal(err)
 	}
 }

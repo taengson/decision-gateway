@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -167,6 +168,10 @@ func TestModelActionEnv(t *testing.T) {
 // The selection must actually reach the spawned model script process, even
 // when the ambient environment carries a stale or different value.
 func TestModelActionEnvReachesProcess(t *testing.T) {
+	// Model management runs POSIX shell scripts; skip on hosts without /bin/sh.
+	if runtime.GOOS == "windows" {
+		t.Skip("model action shell scripts are Unix-only")
+	}
 	env, err := modelActionEnv("linux", unpinnedSelector("linux", fakeGetenv(map[string]string{"CONTAINER_RUNTIME": "podman"}), fakeLookPath(map[string]bool{"podman": true})))
 	if err != nil {
 		t.Fatal(err)

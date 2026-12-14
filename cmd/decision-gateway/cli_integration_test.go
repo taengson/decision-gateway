@@ -30,7 +30,11 @@ import (
 // This exercises the built CLI, including its system trust store and startup path.
 func TestCLIPrivateDeployment(t *testing.T) {
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "gateway")
+	binName := "gateway"
+	if runtime.GOOS == "windows" {
+		binName += ".exe"
+	}
+	bin := filepath.Join(dir, binName)
 	build := exec.Command("go", "build", "-o", bin, ".")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v: %s", err, out)
@@ -201,6 +205,14 @@ func TestCLIPrivateDeployment(t *testing.T) {
 	}
 	stop := func(p *process) string {
 		t.Helper()
+		if runtime.GOOS == "windows" {
+			// Graceful shutdown is signal-based and Unix-only; Windows requires Kill.
+			_ = p.cmd.Process.Kill()
+			<-p.done
+			p.stopped = true
+			assertClosed()
+			return p.logs.String()
+		}
 		if err := p.cmd.Process.Signal(syscall.SIGTERM); err != nil {
 			t.Fatal(err)
 		}

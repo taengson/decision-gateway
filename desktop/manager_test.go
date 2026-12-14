@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +16,11 @@ import (
 
 func binary(t *testing.T) string {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), "gateway")
+	name := "gateway"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	p := filepath.Join(t.TempDir(), name)
 	c := exec.Command("go", "build", "-o", p, "./cmd/decision-gateway")
 	c.Dir = ".."
 	if out, e := c.CombinedOutput(); e != nil {
@@ -63,7 +68,7 @@ func TestImportAndExport(t *testing.T) {
 		t.Fatal(e)
 	}
 	info, _ := os.Stat(out)
-	if info.Mode().Perm() != 0600 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 		t.Fatal(info.Mode())
 	}
 	b, _ := os.ReadFile(src)
@@ -170,11 +175,11 @@ func TestLifecycleAndRecovery(t *testing.T) {
 		t.Fatal(e, saved)
 	}
 	info, _ := os.Stat(dir)
-	if info.Mode().Perm() != 0700 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0700 {
 		t.Fatal(info.Mode())
 	}
 	info, _ = os.Stat(filepath.Join(dir, "manifest.json"))
-	if info.Mode().Perm() != 0600 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 		t.Fatal(info.Mode())
 	}
 }
@@ -244,6 +249,9 @@ func TestReferenceChangePreventsRecovery(t *testing.T) {
 }
 
 func TestRecoveryRefusesChangedReferences(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows API key files are disabled until ACL validation is available")
+	}
 	cli := binary(t)
 	dir := t.TempDir()
 	key := filepath.Join(dir, "key")

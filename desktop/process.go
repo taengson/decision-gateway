@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -9,7 +10,7 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
-	"syscall"
+	"strings"
 	"time"
 )
 
@@ -19,7 +20,7 @@ func (m *Manager) start(v *version) error {
 		return err
 	}
 	cmd := exec.Command(m.cli, "-config", filepath.Join(m.dir, v.File), "-events-json", "-events-version", "2", "-parent-stdin")
-	cleanup, err := m.secretPipe(cmd, c)
+	cleanup, secrets, err := m.secretPipe(cmd, c)
 	if err != nil {
 		return err
 	}
@@ -61,6 +62,24 @@ func (m *Manager) start(v *version) error {
 		return errors.New("start failed")
 	}
 	go m.consume(p, out)
+	if len(secrets) > 0 {
+		written := make(chan error, 1)
+		go func() {
+			_, err := io.Copy(p.stdin, io.MultiReader(bytes.NewReader(secrets), strings.NewReader("\n")))
+			written <- err
+		}()
+		select {
+		case err = <-written:
+		case <-time.After(15 * time.Second):
+			m.stop()
+			<-written
+			return errors.New("API 키 전달 시간이 초과되었습니다")
+		}
+		if err != nil {
+			m.stop()
+			return errors.New("API 키 전달에 실패했습니다")
+		}
+	}
 	select {
 	case <-p.ready:
 		m.mu.Lock()
@@ -224,7 +243,8 @@ func (m *Manager) stop() {
 	if p == nil {
 		return
 	}
-	_ = p.cmd.Process.Signal(syscall.SIGTERM)
+	// The child watches stdin for EOF and performs graceful shutdown on all OSes.
+	_ = p.stdin.Close()
 	select {
 	case <-p.done:
 	case <-time.After(12 * time.Second):

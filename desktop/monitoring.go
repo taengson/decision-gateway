@@ -435,6 +435,11 @@ func (m *requestMonitor) query(q MonitorQuery, now time.Time) MonitorView {
 			until = now
 		}
 	}
+	// Live observations can have the same clock reading as the query. Keep
+	// historical minute windows half-open, including when now is a boundary.
+	if until.Equal(now) && (q.Minute == 0 || q.Minute == now.Unix()/60) {
+		until = until.Add(time.Nanosecond)
+	}
 	result := MonitorView{Now: now, Until: until, Since: since, Running: m.running, Supported: m.supported, Dropped: m.dropped, CurrentActive: m.currentActive, Records: []MonitorRecord{}, Services: []MonitorService{}, Clients: []MonitorClient{}, Points: []MonitorPoint{}, Errors: []MonitorError{}, DetailLimited: m.detailLimited}
 	if !m.started.IsZero() {
 		t := m.started

@@ -14,6 +14,24 @@ import (
 func observation(id, kind string, now time.Time) Event {
 	return Event{Version: 2, Type: kind, RunID: strings.Repeat("a", 32), RequestID: id, ServerID: "-", Time: now, Telemetry: events.Telemetry{Started: now, Method: "GET", Kind: "http", Source: "gateway"}}
 }
+
+func TestMonitorMinuteBoundaryAndLiveClock(t *testing.T) {
+	m := newRequestMonitor()
+	now := time.Date(2026, 12, 14, 12, 1, 0, 0, time.UTC)
+	m.begin(strings.Repeat("a", 32), nil, nil, 2, now.Add(-time.Minute))
+	e := observation(strings.Repeat("b", 32), "request_start", now)
+	m.observe(e, nil, nil)
+	e.Type, e.Status, e.Outcome = "request_end", 200, "completed"
+	m.observe(e, nil, nil)
+	live := m.query(MonitorQuery{}, now)
+	if live.DetailCount != 1 || live.Metrics.Ended != 1 {
+		t.Fatalf("live boundary: %+v", live)
+	}
+	historic := m.query(MonitorQuery{Minute: now.Add(-time.Minute).Unix() / 60}, now)
+	if historic.DetailCount != 0 || historic.Metrics.Ended != 0 {
+		t.Fatalf("historical boundary: %+v", historic)
+	}
+}
 func TestMonitorAggregationFiltersAndStreams(t *testing.T) {
 	m := newRequestMonitor()
 	now := time.Now().UTC()

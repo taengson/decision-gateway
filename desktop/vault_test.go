@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -62,11 +63,11 @@ func TestVaultEncryptedRoundTripAndPasswordChange(t *testing.T) {
 		t.Fatal("plaintext persisted")
 	}
 	info, _ := os.Stat(m.vaultPath())
-	if info.Mode().Perm() != 0600 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 		t.Fatal("unsafe file permissions")
 	}
 	dir, _ := os.Stat(m.dir)
-	if dir.Mode().Perm() != 0700 {
+	if runtime.GOOS != "windows" && dir.Mode().Perm() != 0700 {
 		t.Fatal("unsafe directory permissions")
 	}
 	var old vaultFile

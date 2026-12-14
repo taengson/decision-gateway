@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -279,8 +280,16 @@ func load(path string, secrets map[string]string, resolve bool) (*Config, error)
 }
 
 func readAPIKey(path string) (string, error) {
+	// Windows ACL validation is not implemented. Do not accept a key file until
+	// its effective access can be checked; desktop vault references still work.
+	if runtime.GOOS == "windows" {
+		return "", errors.New("key file permissions unavailable")
+	}
 	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+	if err != nil || !info.Mode().IsRegular() {
+		return "", errors.New("invalid key")
+	}
+	if info.Mode().Perm()&0077 != 0 {
 		return "", errors.New("invalid key")
 	}
 	f, err := os.Open(path)
@@ -289,7 +298,10 @@ func readAPIKey(path string) (string, error) {
 	}
 	defer f.Close()
 	actual, err := f.Stat()
-	if err != nil || !os.SameFile(info, actual) || !actual.Mode().IsRegular() || actual.Mode().Perm()&0077 != 0 {
+	if err != nil || !os.SameFile(info, actual) || !actual.Mode().IsRegular() {
+		return "", errors.New("invalid key")
+	}
+	if actual.Mode().Perm()&0077 != 0 {
 		return "", errors.New("invalid key")
 	}
 	b, err := io.ReadAll(io.LimitReader(f, 4097))

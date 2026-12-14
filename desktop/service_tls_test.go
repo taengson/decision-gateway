@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -39,7 +40,7 @@ func TestServiceHTTPSPrepareReuseAndValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(cert.KeyFile)
-	if err != nil || info.Mode().Perm() != 0600 {
+	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0600) {
 		t.Fatalf("key permissions: %v", err)
 	}
 	if err = cert.Validate("192.168.1.11"); err == nil {

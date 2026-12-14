@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -30,6 +31,7 @@ func main() {
 	eventVersion := flag.Int("events-version", 1, "management event version (1 or 2)")
 	parentStdin := flag.Bool("parent-stdin", false, "stop when parent stdin closes")
 	secretsFD := flag.Int("secrets-fd", 0, "private desktop secret pipe (fd 3)")
+	secretsStdin := flag.Bool("secrets-stdin", false, "private desktop secret frame on stdin")
 	flag.Parse()
 	var reporter *events.Reporter
 	if *eventMode {
@@ -48,6 +50,21 @@ func main() {
 		os.Exit(2)
 	}
 	var secrets map[string]string
+	var parentReader io.Reader = os.Stdin
+	if *secretsStdin {
+		if *secretsFD != 0 {
+			fmt.Fprintln(os.Stderr, "invalid secret pipe")
+			os.Exit(1)
+		}
+		reader := bufio.NewReaderSize(os.Stdin, 1024*1024+1)
+		frame, err := reader.ReadSlice('\n')
+		if err != nil || len(frame) > 1024*1024 || json.Unmarshal(frame, &secrets) != nil {
+			fmt.Fprintln(os.Stderr, "invalid secret pipe")
+			os.Exit(1)
+		}
+		clear(frame)
+		parentReader = reader
+	}
 	if *secretsFD != 0 {
 		if *secretsFD != 3 {
 			fmt.Fprintln(os.Stderr, "invalid secret pipe")
@@ -66,7 +83,7 @@ func main() {
 		}
 		f.Close()
 	}
-	if *structureOnly && (!*check || *secretsFD != 0) {
+	if *structureOnly && (!*check || *secretsFD != 0 || *secretsStdin) {
 		fmt.Fprintln(os.Stderr, "-check-structure requires -check and no secret pipe")
 		os.Exit(2)
 	}
@@ -111,7 +128,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if *parentStdin {
-		go func() { _, _ = io.Copy(io.Discard, os.Stdin); stop() }()
+		go func() { _, _ = io.Copy(io.Discard, parentReader); stop() }()
 	}
 	gateway := relay.New(c)
 	if reporter != nil {
@@ -141,9 +158,9 @@ func main() {
 	if err != nil {
 		if reporter != nil {
 			code := "listen_failed"
-			if errors.Is(err, syscall.EADDRINUSE) {
+			if isAddressInUse(err) {
 				code = "listen_in_use"
-			} else if errors.Is(err, syscall.EADDRNOTAVAIL) {
+			} else if isAddressUnavailable(err) {
 				code = "listen_address_unavailable"
 			}
 			reporter.Lifecycle("failed", code)
@@ -165,7 +182,7 @@ func main() {
 			}
 			if reporter != nil {
 				code := "listen_failed"
-				if errors.Is(listenErr, syscall.EADDRINUSE) {
+				if isAddressInUse(listenErr) {
 					code = "listen_in_use"
 				}
 				reporter.Lifecycle("failed", code)

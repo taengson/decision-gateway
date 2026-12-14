@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -482,39 +483,44 @@ func (m *Manager) ResetVault(confirmation string) (Config, error) {
 	return c, nil
 }
 
-// secretPipe inherits only referenced keys on fd 3. No secrets in argv, env,
-// version files or stdout; stdin remains reserved for parent-liveness tracking.
-func (m *Manager) secretPipe(cmd *exec.Cmd, c Config) (func(), error) {
+// Unix passes referenced keys on fd 3; Windows sends a bounded frame over
+// stdin, which then remains open for parent-liveness tracking. Secrets never
+// appear in arguments, environment variables, version files, or stdout.
+func (m *Manager) secretPipe(cmd *exec.Cmd, c Config) (func(), []byte, error) {
 	keys := map[string]string{}
 	for _, mapping := range c.Mappings {
 		if mapping.APIKeyRef != "" {
-			return nil, errors.New("기존 Keychain 참조가 있습니다. 서비스 설정에서 API 키를 새로 입력하세요")
+			return nil, nil, errors.New("기존 Keychain 참조가 있습니다. 서비스 설정에서 API 키를 새로 입력하세요")
 		}
 		if mapping.APIKeyVaultRef != "" {
 			value, err := m.readVaultKey(mapping.APIKeyVaultRef)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			keys[mapping.APIKeyVaultRef] = value
 		}
 	}
 	if len(keys) == 0 {
-		return func() {}, nil
+		return func() {}, nil, nil
 	}
 	b, err := json.Marshal(keys)
 	clear(keys)
 	if err != nil || len(b) > vaultLimit/2 {
 		clear(b)
-		return nil, errors.New("API 키 전달 크기 제한 초과")
+		return nil, nil, errors.New("API 키 전달 크기 제한 초과")
+	}
+	if runtime.GOOS == "windows" {
+		cmd.Args = append(cmd.Args, "-secrets-stdin")
+		return func() { clear(b) }, b, nil
 	}
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		clear(b)
-		return nil, errors.New("API 키 전달 파이프 생성 실패")
+		return nil, nil, errors.New("API 키 전달 파이프 생성 실패")
 	}
 	cmd.ExtraFiles = []*os.File{reader}
 	cmd.Args = append(cmd.Args, "-secrets-fd=3")
 	done := make(chan struct{})
 	go func() { defer close(done); defer clear(b); defer writer.Close(); _, _ = writer.Write(b) }()
-	return func() { reader.Close(); writer.Close(); <-done }, nil
+	return func() { reader.Close(); writer.Close(); <-done }, nil, nil
 }

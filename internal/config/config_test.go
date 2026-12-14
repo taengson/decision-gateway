@@ -13,6 +13,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -124,6 +125,10 @@ func TestAPIKeyValidation(t *testing.T) {
 		{"web", "abc", "https://127.0.0.1:443", "web", 0600, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// POSIX permission bits do not exist on Windows.
+			if tc.name == "permissions" && runtime.GOOS == "windows" {
+				t.Skip("POSIX file modes unavailable on Windows")
+			}
 			if err := os.WriteFile(key, []byte(tc.value), 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -135,7 +140,8 @@ func TestAPIKeyValidation(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, err := config.Load(path)
-			if (err == nil) != tc.valid {
+			valid := tc.valid && runtime.GOOS != "windows"
+			if (err == nil) != valid {
 				t.Fatalf("load: %v", err)
 			}
 		})
@@ -143,6 +149,9 @@ func TestAPIKeyValidation(t *testing.T) {
 }
 
 func TestPrivateNetworkHTTPMapping(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows key files fail closed until ACL checks are implemented")
+	}
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "key"), []byte("test-key"), 0600); err != nil {
 		t.Fatal(err)

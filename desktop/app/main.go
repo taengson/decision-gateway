@@ -135,7 +135,11 @@ func main() {
 		log.Fatal(err)
 	}
 	// The build must place the matching CLI next to the application executable.
-	manager, err := desktop.Open(filepath.Join(filepath.Dir(exe), "decision-gateway"))
+	cliName := "decision-gateway"
+	if runtime.GOOS == "windows" {
+		cliName += ".exe"
+	}
+	manager, err := desktop.Open(filepath.Join(filepath.Dir(exe), cliName))
 	if err != nil {
 		log.Fatal(err)
 	}

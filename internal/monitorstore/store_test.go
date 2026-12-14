@@ -3,6 +3,7 @@ package monitorstore
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -45,7 +46,7 @@ func TestPartitionAndMerge(t *testing.T) {
 		t.Fatalf("HTTP histogram %d", latency)
 	}
 	info, err := os.Stat(filepath.Join(root, "2026-12-02", "requests-23.jsonl"))
-	if err != nil || info.Mode().Perm() != 0600 {
+	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0600) {
 		t.Fatalf("permissions %v", err)
 	}
 }

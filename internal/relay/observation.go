@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"sync"
-	"syscall"
 	"time"
 
 	"decision-gateway/internal/events"
@@ -67,7 +66,7 @@ func (t *requestTrace) failure(err error, client context.Context) (string, strin
 	if t.tlsFailed {
 		return "tls_failure", "tls"
 	}
-	if errors.Is(err, syscall.ECONNREFUSED) {
+	if isConnectionRefused(err) {
 		return "connection_refused", "connect"
 	}
 	var n net.Error

@@ -192,6 +192,13 @@ func (s *Service) NetworkGateways() ([]GatewayOption, error) {
 	defer cancel()
 	var output []byte
 	var err error
+	if runtime.GOOS == "windows" {
+		routes, err := readWindowsRoutes(ctx, systemRouteCommand)
+		if err != nil {
+			return nil, errors.New("현재 게이트웨이를 확인하지 못했습니다")
+		}
+		return windowsGatewayOptions(routes), nil
+	}
 	switch runtime.GOOS {
 	case "darwin":
 		output, err = systemRouteCommand(ctx, "/usr/sbin/netstat", "-rn", "-f", "inet")
@@ -259,6 +266,22 @@ func (s *Service) DefaultNetworkRoutes() ([]DefaultRoute, error) {
 	defer cancel()
 	var output []byte
 	var err error
+	if runtime.GOOS == "windows" {
+		entries, err := readWindowsRoutes(ctx, systemRouteCommand)
+		if err != nil {
+			return nil, errors.New("기본 경로를 확인하지 못했습니다")
+		}
+		routes := []DefaultRoute{}
+		for _, entry := range entries {
+			if entry.Prefix.Bits() != 0 {
+				continue
+			}
+			if iface, ok := windowsInterface(entry.Local); ok {
+				routes = append(routes, DefaultRoute{Interface: iface.Name, Gateway: entry.Gateway})
+			}
+		}
+		return routes, nil
+	}
 	switch runtime.GOOS {
 	case "darwin":
 		output, err = systemRouteCommand(ctx, "/usr/sbin/netstat", "-rn", "-f", "inet")
@@ -398,6 +421,26 @@ func routeLookup(goos string, command routeCommand, address string) RouteStatus 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
+	if goos == "windows" {
+		routes, err := readWindowsRoutes(ctx, command)
+		if err != nil {
+			status.Message = "운영체제에서 경로를 확인하지 못했습니다"
+			return status
+		}
+		selected, ok := selectWindowsRoute(routes, ip)
+		if !ok {
+			status.Message = "선택된 경로를 확실히 확인하지 못했습니다"
+			return status
+		}
+		iface, ok := windowsInterface(selected.Local)
+		if !ok {
+			status.Message = "선택된 인터페이스를 확인하지 못했습니다"
+			return status
+		}
+		status.State, status.Interface = "selected", iface.Name
+		status.SelectedGateway, status.SelectedNetwork = selected.Gateway, selected.Prefix.String()
+		return status
+	}
 	var out []byte
 	switch goos {
 	case "darwin":
@@ -519,6 +562,12 @@ func routeStatuses(goos string, command routeCommand, plans []RoutePlan) ([]Rout
 		if err == nil {
 			routes, err = exactLinuxRoutes(out)
 		}
+	case "windows":
+		var entries []windowsRoute
+		entries, err = readWindowsRoutes(ctx, command)
+		if err == nil {
+			routes = exactWindowsRoutes(entries)
+		}
 	default:
 		return nil, errors.New("라우트 목록 비교 및 적용은 macOS와 Linux에서만 지원합니다")
 	}
@@ -635,8 +684,8 @@ func routeCommands(statuses []RouteStatus) ([]string, error) {
 func (s *Service) ApplySavedRoutes() ([]RouteStatus, error) {
 	routePlansMu.Lock()
 	defer routePlansMu.Unlock()
-	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
-		return nil, errors.New("라우트 적용은 macOS와 Linux에서만 지원합니다")
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" && runtime.GOOS != "windows" {
+		return nil, errors.New("이 운영체제에서는 라우트 적용을 지원하지 않습니다")
 	}
 	path, err := routePlanPath()
 	if err != nil {
@@ -656,6 +705,18 @@ func (s *Service) ApplySavedRoutes() ([]RouteStatus, error) {
 	}
 	if len(commands) == 0 {
 		return statuses, nil
+	}
+	if runtime.GOOS == "windows" {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		routes, err := readWindowsRoutes(ctx, systemRouteCommand)
+		if err != nil {
+			return nil, errors.New("현재 라우트 목록을 읽지 못했습니다")
+		}
+		if err := addWindowsRoutes(ctx, systemRouteCommand, statuses, routes); err != nil {
+			return nil, err
+		}
+		return routeStatuses(runtime.GOOS, systemRouteCommand, plans)
 	}
 	if runtime.GOOS == "linux" {
 		ipPath, err := exec.LookPath("ip")

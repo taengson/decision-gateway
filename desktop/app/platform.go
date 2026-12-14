@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -14,16 +13,22 @@ import (
 )
 
 // GUI launches may not inherit the shell's Homebrew or user tool paths.
+// The darwin PATH is always built with POSIX semantics, never host-OS defaults.
 func toolSearchPath(goos, current, home string) string {
 	if goos != "darwin" {
 		return current
 	}
-	parts := filepath.SplitList(current)
-	if current == "" {
-		parts = nil
+	parts := []string{}
+	if current != "" {
+		parts = strings.Split(current, ":")
 	}
-	for _, path := range []string{"/opt/homebrew/bin", "/usr/local/bin", filepath.Join(home, ".local", "bin")} {
-		if home == "" && path == filepath.Join(home, ".local", "bin") {
+	home = strings.TrimRight(home, "/")
+	userBin := ""
+	if home != "" {
+		userBin = home + "/.local/bin"
+	}
+	for _, path := range []string{"/opt/homebrew/bin", "/usr/local/bin", userBin} {
+		if path == "" {
 			continue
 		}
 		found := false
@@ -37,7 +42,7 @@ func toolSearchPath(goos, current, home string) string {
 			parts = append(parts, path)
 		}
 	}
-	return strings.Join(parts, string(os.PathListSeparator))
+	return strings.Join(parts, ":")
 }
 
 const (

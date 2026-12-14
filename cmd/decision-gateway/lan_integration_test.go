@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -23,7 +24,11 @@ func TestLANHTTPCLIForward(t *testing.T) {
 	addr := listener.Addr().String()
 	listener.Close()
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "gateway")
+	binName := "gateway"
+	if runtime.GOOS == "windows" {
+		binName += ".exe"
+	}
+	bin := filepath.Join(dir, binName)
 	build := exec.Command("go", "build", "-o", bin, ".")
 	if b, err := build.CombinedOutput(); err != nil {
 		t.Fatal(err, string(b))

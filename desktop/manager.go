@@ -17,7 +17,6 @@ import (
 	"reflect"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -164,7 +163,7 @@ func OpenAt(cli, dir string) (*Manager, error) {
 	if e != nil {
 		return nil, errors.New("instance lock unavailable")
 	}
-	if e = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); e != nil {
+	if e = lockInstance(f); e != nil {
 		f.Close()
 		return nil, errors.New("another manager is running")
 	}
@@ -372,12 +371,7 @@ func atomicFile(path string, b []byte) error {
 	if e = os.Rename(name, path); e != nil {
 		return e
 	}
-	d, e := os.Open(filepath.Dir(path))
-	if e != nil {
-		return e
-	}
-	defer d.Close()
-	return d.Sync()
+	return syncParentDirectory(path)
 }
 func (m *Manager) persist() error {
 	b, e := json.Marshal(m.manifest)
@@ -445,11 +439,14 @@ func (m *Manager) checkMode(v *version, resolve bool) error {
 		return fmt.Errorf("서비스 %d (%s): %s", issues[0].Index+1, issues[0].Prefix, issues[0].Message)
 	}
 	if resolve {
-		cleanup, err := m.secretPipe(cmd, c)
+		cleanup, secrets, err := m.secretPipe(cmd, c)
 		if err != nil {
 			return err
 		}
 		defer cleanup()
+		if len(secrets) > 0 {
+			cmd.Stdin = io.MultiReader(bytes.NewReader(secrets), strings.NewReader("\n"))
+		}
 	} else {
 		cmd.Args = append(cmd.Args, "-check-structure")
 	}
@@ -813,6 +810,6 @@ func (m *Manager) Shutdown(confirmed bool) error {
 		m.vault = nil
 	}
 	m.closed = true
-	syscall.Flock(int(m.lock.Fd()), syscall.LOCK_UN)
+	unlockInstance(m.lock)
 	return m.lock.Close()
 }

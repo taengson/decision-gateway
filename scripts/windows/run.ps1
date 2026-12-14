@@ -8,10 +8,16 @@ param(
 $ErrorActionPreference = 'Stop'
 try {
     . (Join-Path $PSScriptRoot 'common.ps1')
-    if ($Help) { Write-Output 'Usage: run.ps1 -Cli [-Check] [-Binary PATH] [CONFIG] (Windows desktop app is not yet supported)'; exit 0 }
-    if (-not $Cli) { throw 'Windows desktop app is not yet supported. Use -Cli to run the gateway CLI.' }
+    if ($Help) { Write-Output 'Usage: run.ps1 [-Cli [-Check] [-Binary PATH] [CONFIG]] (default: desktop app)'; exit 0 }
     $arch = Get-HostArch
     $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+    if (-not $Cli) {
+        if ($Check -or $PSBoundParameters.ContainsKey('Config') -or $PSBoundParameters.ContainsKey('Binary')) { throw 'Config, Binary and Check require -Cli.' }
+        $desktop = Join-Path $root "dist/desktop/windows-$arch/decision-gateway-desktop.exe"
+        if (-not (Test-Path -LiteralPath $desktop -PathType Leaf)) { throw "Desktop app not found. Build it with: $root/scripts/windows/build.ps1" }
+        & $desktop
+        exit $LASTEXITCODE
+    }
     if (-not $PSBoundParameters.ContainsKey('Config')) {
         $Config = Join-Path $root 'examples/config.loopback.json'
         [Console]::Error.WriteLine("Using local demo configuration: $Config")

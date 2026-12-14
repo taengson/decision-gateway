@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -42,7 +43,7 @@ func TestUsageNetworksCacheAndLegacyLogs(t *testing.T) {
 		t.Fatalf("stale cache: %+v %v", filtered, err)
 	}
 	cache := filepath.Join(root, partition(at), "requests-00.jsonl.usage")
-	if info, err := os.Stat(cache); err != nil || info.Mode().Perm() != 0600 {
+	if info, err := os.Stat(cache); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0600) {
 		t.Fatalf("cache permissions: %v", err)
 	}
 	if err := os.WriteFile(cache, []byte("broken"), 0600); err != nil {

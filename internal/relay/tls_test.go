@@ -48,14 +48,11 @@ func TestAPIKeyInjection(t *testing.T) {
 	}))
 	defer upstream.Close()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "key"), []byte("test-key\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
 	path := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(path, []byte(fmt.Sprintf(`{"mappings":[{"prefix":"/api","target_url":%q,"type":"api","api_key_file":"key"}]}`, upstream.URL)), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(fmt.Sprintf(`{"mappings":[{"prefix":"/api","target_url":%q,"type":"api","api_key_vault_ref":"0123456789abcdef0123456789abcdef"}]}`, upstream.URL)), 0600); err != nil {
 		t.Fatal(err)
 	}
-	c, err := config.Load(path)
+	c, err := config.LoadWithSecrets(path, map[string]string{"0123456789abcdef0123456789abcdef": "test-key"})
 	if err != nil {
 		t.Fatal(err)
 	}

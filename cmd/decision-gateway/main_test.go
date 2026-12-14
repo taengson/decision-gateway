@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"testing"
 	"time"
@@ -84,6 +85,10 @@ func TestGatewayProcessHelper(t *testing.T) {
 }
 
 func TestProcessConfigurationReplacementAndRecovery(t *testing.T) {
+	// The helper gateway is stopped with SIGTERM, which Windows does not provide.
+	if runtime.GOOS == "windows" {
+		t.Skip("SIGTERM-based process lifecycle is Unix-only")
+	}
 	a := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "A") }))
 	defer a.Close()
 	b := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "B") }))

@@ -71,7 +71,14 @@
 ./scripts/linux/run.sh
 ```
 
-macOS·Ubuntu용 데스크톱 앱과 Windows CLI를 제공합니다. Linux 필수 라이브러리, CLI 실행, 설정 복구는 [빌드·운영 가이드](docs/usage/build-and-operations.md)를 참고하세요.
+Windows PowerShell:
+
+```powershell
+./scripts/windows/build.ps1
+./scripts/windows/run.ps1
+```
+
+macOS·Ubuntu와 Windows 데스크톱 앱을 개발 중입니다. Windows는 기본 웹·API 중계와 라우트 설정을 우선 지원하며, 모델 자동 관리는 아직 지원하지 않습니다. Windows의 실제 GUI 전체 흐름과 관리자 인증을 통한 라우트 적용은 추가 인수가 필요합니다. 플랫폼별 필수 조건과 CLI 실행은 [빌드·운영 가이드](docs/usage/build-and-operations.md)를 참고하세요.
 
 현재 개발 중이며 Gateway 자체 사용자 인증은 아직 지원하지 않습니다. 플랫폼별 검증 범위와 미완료 기능은 [남은 작업](docs/works/remaining-work-2026-11-25.md)에 정리되어 있습니다.
 
