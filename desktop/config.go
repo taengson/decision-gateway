@@ -16,11 +16,12 @@ var ErrInvalid = errors.New("invalid configuration")
 
 // Config preserves the complete set of fields supported by the CLI.
 type Config struct {
-	LANHTTP  bool      `json:"lan_http,omitempty"`
-	Listen   string    `json:"listen,omitempty"`
-	Mappings []Mapping `json:"mappings"`
-	Private  *Private  `json:"private,omitempty"`
-	Decision *Decision `json:"decision,omitempty"`
+	LANHTTP    bool                      `json:"lan_http,omitempty"`
+	Listen     string                    `json:"listen,omitempty"`
+	Mappings   []Mapping                 `json:"mappings"`
+	ModelPools []gatewayconfig.ModelPool `json:"model_pools,omitempty"`
+	Private    *Private                  `json:"private,omitempty"`
+	Decision   *Decision                 `json:"decision,omitempty"`
 }
 type Decision struct {
 	Enabled        bool   `json:"enabled"`

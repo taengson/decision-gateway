@@ -27,6 +27,7 @@ type Gateway struct {
 	hostMappings  map[string]int
 	portMappings  map[int]int
 	mappings      []config.Mapping
+	pools         []config.ModelPool
 	transport     *http.Transport
 	apiTransport  *http.Transport
 	slots         chan struct{}
@@ -57,7 +58,7 @@ func New(c *config.Config) *Gateway {
 			ports[m.LANWebPort] = i
 		}
 	}
-	return &Gateway{listen: c.Listen, hostMappings: hosts, portMappings: ports, mappings: append([]config.Mapping(nil), c.Mappings...), transport: t, apiTransport: apiTransport, slots: make(chan struct{}, 16), private: c.Private, decision: c.Decision, decisionSlots: make(chan struct{}, 2)}
+	return &Gateway{listen: c.Listen, hostMappings: hosts, portMappings: ports, mappings: append([]config.Mapping(nil), c.Mappings...), pools: c.ModelPools, transport: t, apiTransport: apiTransport, slots: make(chan struct{}, 16), private: c.Private, decision: c.Decision, decisionSlots: make(chan struct{}, 2)}
 }
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -181,6 +182,83 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodConnect || r.Method == http.MethodTrace {
 		fail(400, "bad request")
 		return
+	}
+	poolRequest := false
+	if !hostScoped {
+		for _, pool := range g.pools {
+			if r.URL.Path != pool.Prefix && !strings.HasPrefix(r.URL.Path, pool.Prefix+"/") {
+				continue
+			}
+			if r.Method == http.MethodGet && (r.URL.Path == pool.Prefix+"/v1/models" || r.URL.Path == pool.Prefix+"/models") {
+				models := []map[string]string{{"id": "auto", "object": "model", "owned_by": "decision-gateway"}}
+				for _, candidate := range pool.Candidates {
+					models = append(models, map[string]string{"id": candidate.Alias, "object": "model", "owned_by": "decision-gateway"})
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": models})
+				return
+			}
+			if !modelRequest(r, pool.Prefix) {
+				fail(404, "not found")
+				return
+			}
+			select {
+			case g.slots <- struct{}{}:
+				defer func() { <-g.slots }()
+			default:
+				fail(429, "too many requests")
+				return
+			}
+			if r.ContentLength > 1<<20 {
+				fail(413, "request too large")
+				return
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+			aliases := make([]config.ModelAlias, 0, len(pool.Candidates)+1)
+			for _, candidate := range pool.Candidates {
+				for _, m := range g.mappings {
+					if m.Prefix == candidate.Service {
+						for _, a := range m.ModelAliases {
+							if a.Alias == candidate.Alias {
+								aliases = append(aliases, a)
+							}
+						}
+					}
+				}
+			}
+			if len(aliases) != len(pool.Candidates) || len(aliases) == 0 {
+				fail(500, "invalid model pool")
+				return
+			}
+			aliases = append(aliases, config.ModelAlias{Alias: "auto", Model: aliases[0].Model})
+			requested, err := rewriteModelAlias(r, pool.Prefix, aliases)
+			if err != nil {
+				var tooLarge *http.MaxBytesError
+				if errors.As(err, &tooLarge) {
+					fail(413, "request too large")
+				} else {
+					fail(400, err.Error())
+				}
+				return
+			}
+			chosen := 0
+			if requested != "auto" {
+				for i, c := range pool.Candidates {
+					if c.Alias == requested {
+						chosen = i
+						break
+					}
+				}
+			}
+			candidate := pool.Candidates[chosen]
+			observation.ModelAlias, observation.Model = requested, aliases[chosen].Model
+			w.Header().Set("X-Decision-Gateway-Model", candidate.Alias)
+			w.Header().Set("X-Decision-Gateway-Service", candidate.Service)
+			r.URL.RawPath = candidate.Service + escapedSuffix(r.URL.EscapedPath(), len(pool.Prefix))
+			r.URL.Path = candidate.Service + strings.TrimPrefix(r.URL.Path, pool.Prefix)
+			poolRequest = true
+			break
+		}
 	}
 	explicitID := routing.Match(r.URL.Path, g.mappings)
 	referredID := ""
@@ -342,12 +420,14 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": models})
 		return
 	}
-	select {
-	case g.slots <- struct{}{}:
-		defer func() { <-g.slots }()
-	default:
-		fail(http.StatusTooManyRequests, "too many requests")
-		return
+	if !poolRequest {
+		select {
+		case g.slots <- struct{}{}:
+			defer func() { <-g.slots }()
+		default:
+			fail(http.StatusTooManyRequests, "too many requests")
+			return
+		}
 	}
 	limit := int64(8 << 20)
 	timeout := 60 * time.Second
@@ -365,7 +445,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
-	if mapping.Type == "api" {
+	if mapping.Type == "api" && !poolRequest {
 		if alias, err := rewriteModelAlias(r, mapping.Prefix, mapping.ModelAliases); err != nil {
 			var tooLarge *http.MaxBytesError
 			if errors.As(err, &tooLarge) {
@@ -453,6 +533,10 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		},
 		ModifyResponse: func(resp *http.Response) error {
+			if poolRequest {
+				resp.Header.Del("X-Decision-Gateway-Model")
+				resp.Header.Del("X-Decision-Gateway-Service")
+			}
 			status = resp.StatusCode
 			observation.Source = "upstream"
 			observation.Kind = "http"

@@ -17,6 +17,13 @@ type MappingIssue struct {
 // MappingIssues uses the same URL policy as the CLI, without network or keys.
 func MappingIssues(c Config) []MappingIssue {
 	issues := []MappingIssue{}
+	mappings := make([]gatewayconfig.Mapping, len(c.Mappings))
+	for i, m := range c.Mappings {
+		mappings[i] = gatewayconfig.Mapping{Prefix: m.Prefix, Type: m.Type, Active: m.Active, ModelAliases: m.ModelAliases}
+	}
+	if err := gatewayconfig.ValidateModelPools(c.ModelPools, mappings); err != nil {
+		issues = append(issues, MappingIssue{Index: 0, Field: "model_pools", Message: "공통 모델 설정을 확인하세요: " + err.Error()})
+	}
 	seenHosts := map[string]bool{}
 	seenPorts := map[int]bool{}
 	listenHost, listenPort, _ := net.SplitHostPort(c.Listen)

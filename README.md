@@ -5,6 +5,7 @@
 서비스마다 다른 접속 주소와 API 키를 데스크톱 앱에서 관리하고, 클라이언트에는 Gateway의 공개 주소를 제공합니다. 대상 서버가 바뀌어도 공개 경로를 유지할 수 있습니다.
 
 - **웹·로컬 LLM 중계** — 서비스별 경로·호스트·포트와 HTTPS 연결
+- **공통 모델 주소** — 여러 로컬 LLM의 별칭을 한 주소에서 선택하고 `auto`의 기본 대상을 지정
 - **로컬 관리** — 서비스 설정, 암호화 API 키 보관함, 의사결정 모델
 - **이용 현황 확인** — 서비스·네트워크별 사용량과 과거 요청 조회
 
@@ -13,6 +14,14 @@
 저장된 설정과 보관함·모델·Gateway의 상태를 확인하고 시작·중지·재시작합니다.
 
 ![Gateway 개요와 단계별 실행 상태](docs/screenshots/overview.jpg)
+
+## 여러 모델을 하나의 주소로 연결
+
+로컬 LLM 서비스에 등록한 모델 별칭을 공통 주소에 모읍니다. 클라이언트는 별칭을 직접 선택하거나 `auto`를 사용할 수 있습니다. `auto`는 설정한 첫 번째 후보를 선택하며 서버 상태 확인이나 자동 장애 전환은 하지 않습니다. 설정을 저장하고 Gateway에 적용한 뒤 연결하세요.
+
+![로컬 LLM 모델 공통 주소와 후보 모델 설정](docs/screenshots/model-pool.jpg)
+
+[공통 모델 주소 설정과 접속 방법](docs/design/llm-pool.md)을 확인하세요.
 
 ## 주요 기능
 
@@ -97,6 +106,7 @@ Decision Gateway의 기본 웹·로컬 LLM API 중계를 간결하게 제공하�
 ## 더 알아보기
 
 - [서비스 등록·접속 방식·HTTPS](docs/usage/service-mapping-guide.md)
+- [공통 모델 주소 설정과 선택 정책](docs/design/llm-pool.md)
 - [로컬 모델 관리](models/README.md) · [API 키 보관함](docs/design/api-key-vault.md)
 - [요청 현황·사용량과 저장 정책](docs/design/request-monitoring-plan.md)
 - [설계와 구조](docs/design/decision_gateway_design.md) · [선택형 확장 방향](docs/design/base-gateway-and-extensions.md) · [작업 기록](docs/works/desktop-management-progress.md)

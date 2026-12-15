@@ -65,11 +65,12 @@ func ValidateModelAliases(aliases []ModelAlias, kind string) error {
 }
 
 type Config struct {
-	LANHTTP  bool      `json:"lan_http,omitempty"`
-	Listen   string    `json:"listen,omitempty"`
-	Mappings []Mapping `json:"mappings"`
-	Private  *Private  `json:"private,omitempty"`
-	Decision *Decision `json:"decision,omitempty"`
+	LANHTTP    bool        `json:"lan_http,omitempty"`
+	Listen     string      `json:"listen,omitempty"`
+	Mappings   []Mapping   `json:"mappings"`
+	ModelPools []ModelPool `json:"model_pools,omitempty"`
+	Private    *Private    `json:"private,omitempty"`
+	Decision   *Decision   `json:"decision,omitempty"`
 }
 
 const DefaultDecisionModel = "vllm-sr/Vela-2.0-0.8B"
@@ -298,6 +299,9 @@ func load(path string, secrets map[string]string, resolve bool) (*Config, error)
 		m.Target = u
 		sum := sha256.Sum256([]byte(m.Prefix))
 		m.ID = hex.EncodeToString(sum[:])
+	}
+	if err := ValidateModelPools(c.ModelPools, c.Mappings); err != nil {
+		return nil, err
 	}
 	return &c, nil
 }

@@ -7,8 +7,9 @@ const config={listen:'192.0.2.10:4040',lan_http:true,decision:{enabled:true,mode
  {name:'그룹웨어',prefix:'/web/groupware',target_url:'https://portal.example.test',type:'web',lan_web_port:4042,https:{cert_file:'/example/tls/server.crt',key_file:'/example/tls/server.key',ca_file:'/example/tls/ca.crt'}},
  {name:'메일',prefix:'/web/mail',target_url:'https://mail.example.test',type:'web',lan_web_port:4043},
  {name:'Open WebUI',prefix:'/web/openwebui',target_url:'http://198.51.100.20:8080',type:'web',lan_web_port:4044},
- {name:'AI 채팅',prefix:'/llm/chat',target_url:'https://llm.example.test/v1',type:'api',api_key_vault_ref:'example-reference',model_aliases:[{alias:'chat',model:'example-model'}]}
-]};
+ {name:'AI 채팅',prefix:'/llm/chat',target_url:'https://llm.example.test/v1',type:'api',api_key_vault_ref:'example-reference',model_aliases:[{alias:'chat',model:'example-model'}]},
+ {name:'코드 모델',prefix:'/llm/code',target_url:'https://code.example.test/v1',type:'api',model_aliases:[{alias:'code',model:'example-code-model'}]}
+],model_pools:[{prefix:'/models',candidates:[{service:'/llm/chat',alias:'chat'},{service:'/llm/code',alias:'code'}]}]};
 const prereq={supported:true,os:'darwin',runtime_installed:true,connected:true,memory_known:true,memory_bytes:10737418240,container_runtime:'docker',container_context:'colima',runtime_source:'auto',command_found:true,model_ready:true,running_model:model};
 export const Call={ByName:async(name:string,...args:any[])=>{
  const method=name.split('.').at(-1);

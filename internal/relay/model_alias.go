@@ -13,13 +13,7 @@ import (
 
 // rewriteModelAlias applies only to supported OpenAI-compatible JSON calls.
 func rewriteModelAlias(r *http.Request, prefix string, aliases []config.ModelAlias) (string, error) {
-	if len(aliases) == 0 || r.Method != http.MethodPost {
-		return "", nil
-	}
-	path := strings.TrimPrefix(r.URL.Path, prefix)
-	switch path {
-	case "/v1/chat/completions", "/v1/completions", "/v1/responses", "/v1/embeddings", "/chat/completions", "/completions", "/responses", "/embeddings":
-	default:
+	if len(aliases) == 0 || !modelRequest(r, prefix) {
 		return "", nil
 	}
 	if encoding := r.Header.Get("Content-Encoding"); encoding != "" && !strings.EqualFold(encoding, "identity") {
@@ -51,4 +45,17 @@ func rewriteModelAlias(r *http.Request, prefix string, aliases []config.ModelAli
 		}
 	}
 	return "", errors.New("unknown model alias")
+}
+
+func modelRequest(r *http.Request, prefix string) bool {
+	if r.Method != http.MethodPost {
+		return false
+	}
+	path := strings.TrimPrefix(r.URL.Path, prefix)
+	switch path {
+	case "/v1/chat/completions", "/v1/completions", "/v1/responses", "/v1/embeddings", "/chat/completions", "/completions", "/responses", "/embeddings":
+		return true
+	default:
+		return false
+	}
 }
