@@ -65,7 +65,7 @@ func (m *Manager) EnableHistory(path string) error {
 	return nil
 }
 func (w *historyWriter) enqueue(e Event, prefix string) {
-	r := monitorstore.Record{Source: e.Source, Connect: e.Connect, TLS: e.TLS, TTFB: e.TTFB, Time: e.Time, Started: e.Started, RequestID: e.RequestID, RunID: e.RunID, Service: prefix, ClientIP: e.ClientIP, Method: e.Method, Kind: e.Kind, Status: e.Status, Outcome: e.Outcome, ErrorCode: e.ErrorCode, Stage: e.Stage, DurationNS: e.Duration}
+	r := monitorstore.Record{Source: e.Source, Connect: e.Connect, TLS: e.TLS, TTFB: e.TTFB, Time: e.Time, Started: e.Started, RequestID: e.RequestID, RunID: e.RunID, Service: prefix, ClientIP: e.ClientIP, Model: e.Model, ModelAlias: e.ModelAlias, UsageKnown: e.UsageKnown, InputTokens: e.InputTokens, OutputTokens: e.OutputTokens, TotalTokens: e.TotalTokens, Method: e.Method, Kind: e.Kind, Status: e.Status, Outcome: e.Outcome, ErrorCode: e.ErrorCode, Stage: e.Stage, DurationNS: e.Duration}
 	select {
 	case w.queue <- r:
 	default:

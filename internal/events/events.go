@@ -13,19 +13,25 @@ import (
 // Telemetry contains normalized v2 observations, including the directly
 // connected peer IP; request content and credentials are never included.
 type Telemetry struct {
-	ClientIP  string    `json:"client_ip,omitempty"`
-	Sequence  uint64    `json:"event_seq,omitempty"`
-	Method    string    `json:"method,omitempty"`
-	Kind      string    `json:"kind,omitempty"`
-	ErrorCode string    `json:"error_code,omitempty"`
-	Outcome   string    `json:"outcome,omitempty"`
-	Stage     string    `json:"error_stage,omitempty"`
-	Source    string    `json:"status_source,omitempty"`
-	Started   time.Time `json:"started_at,omitempty"`
-	Connect   *int64    `json:"connect_ns,omitempty"`
-	TLS       *int64    `json:"tls_ns,omitempty"`
-	TTFB      *int64    `json:"upstream_ttfb_ns,omitempty"`
-	Active    int64     `json:"active,omitempty"`
+	ClientIP     string    `json:"client_ip,omitempty"`
+	Model        string    `json:"model,omitempty"`
+	ModelAlias   string    `json:"model_alias,omitempty"`
+	UsageKnown   bool      `json:"usage_known,omitempty"`
+	InputTokens  uint64    `json:"input_tokens,omitempty"`
+	OutputTokens uint64    `json:"output_tokens,omitempty"`
+	TotalTokens  uint64    `json:"total_tokens,omitempty"`
+	Sequence     uint64    `json:"event_seq,omitempty"`
+	Method       string    `json:"method,omitempty"`
+	Kind         string    `json:"kind,omitempty"`
+	ErrorCode    string    `json:"error_code,omitempty"`
+	Outcome      string    `json:"outcome,omitempty"`
+	Stage        string    `json:"error_stage,omitempty"`
+	Source       string    `json:"status_source,omitempty"`
+	Started      time.Time `json:"started_at,omitempty"`
+	Connect      *int64    `json:"connect_ns,omitempty"`
+	TLS          *int64    `json:"tls_ns,omitempty"`
+	TTFB         *int64    `json:"upstream_ttfb_ns,omitempty"`
+	Active       int64     `json:"active,omitempty"`
 }
 
 type Event struct {

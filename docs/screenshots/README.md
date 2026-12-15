@@ -15,7 +15,7 @@ npm exec vite -- --config tests/vite.readme.config.mjs
 | 파일 | 화면 |
 |---|---|
 | `overview.jpg` | 개요와 실행 단계 |
-| `services.jpg` | 웹·API 목록과 서비스 상세 |
+| `services.jpg` | 웹·로컬 LLM 서비스 목록과 서비스 상세 |
 | `routes.jpg` | 인터페이스·기본 경로·등록 라우트 |
 | `models.jpg` | 모델 선택·서비스 찾기 |
 | `vault.jpg` | 잠금과 마스킹된 서비스 키 |

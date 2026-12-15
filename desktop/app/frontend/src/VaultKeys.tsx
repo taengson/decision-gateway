@@ -29,8 +29,8 @@ export function VaultKeys({config,unlocked,selectedPrefix,disabled,onAuthAttempt
   finally{submitting.current=false;setWorking(null);}
  };
  return <div className="vault-key-list"><div className="vault-list-heading"><div><h3>서비스별 API 키</h3><p>키를 등록하면 보관함 저장과 서비스 연결을 함께 저장합니다.</p></div><span className="count">{entries.filter(({mapping})=>mapping.api_key_vault_ref).length} / {entries.length} 등록</span></div>
-  {selectedPrefix && config && !entries.some(({mapping})=>mapping.prefix===selectedPrefix) && <p role="status">선택한 서비스가 저장된 API 목록에 없습니다. 먼저 서비스 설정을 저장하세요.</p>}
-  {!entries.length && <div className="empty-state"><strong>저장된 API 서비스가 없습니다.</strong><p>서비스 설정에서 API 서비스를 등록하고 설정을 저장하세요.</p><button type="button" className="button-secondary" onClick={onSettings}>서비스 설정으로 이동</button></div>}
+  {selectedPrefix && config && !entries.some(({mapping})=>mapping.prefix===selectedPrefix) && <p role="status">선택한 서비스가 저장된 로컬 LLM 서비스 목록에 없습니다. 먼저 서비스 설정을 저장하세요.</p>}
+  {!entries.length && <div className="empty-state"><strong>저장된 로컬 LLM 서비스가 없습니다.</strong><p>서비스 설정에서 로컬 LLM 서비스를 등록하고 설정을 저장하세요.</p><button type="button" className="button-secondary" onClick={onSettings}>서비스 설정으로 이동</button></div>}
   {entries.map(({mapping,index})=>{
    const registered=!!mapping.api_key_vault_ref, blocked=disabled || working!==null || !unlocked;
    const edit=!registered || editing===index;

@@ -28,21 +28,22 @@ type Decision struct {
 	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
 }
 type Mapping struct {
-	Name           string      `json:"name,omitempty"`
-	RewriteOrigin  bool        `json:"rewrite_origin,omitempty"`
-	HTTPS          *ServiceTLS `json:"https,omitempty"`
-	LANWebPort     int         `json:"lan_web_port,omitempty"`
-	PublicHost     string      `json:"public_host,omitempty"`
-	EntryPath      string      `json:"entry_path,omitempty"`
-	Prefix         string      `json:"prefix"`
-	TargetURL      string      `json:"target_url"`
-	Criteria       string      `json:"criteria,omitempty"`
-	WebRoot        bool        `json:"web_root,omitempty"`
-	Active         *bool       `json:"active,omitempty"`
-	Type           string      `json:"type,omitempty"`
-	APIKeyFile     string      `json:"api_key_file,omitempty"`
-	APIKeyRef      string      `json:"api_key_ref,omitempty"`
-	APIKeyVaultRef string      `json:"api_key_vault_ref,omitempty"`
+	ModelAliases   []gatewayconfig.ModelAlias `json:"model_aliases,omitempty"`
+	Name           string                     `json:"name,omitempty"`
+	RewriteOrigin  bool                       `json:"rewrite_origin,omitempty"`
+	HTTPS          *ServiceTLS                `json:"https,omitempty"`
+	LANWebPort     int                        `json:"lan_web_port,omitempty"`
+	PublicHost     string                     `json:"public_host,omitempty"`
+	EntryPath      string                     `json:"entry_path,omitempty"`
+	Prefix         string                     `json:"prefix"`
+	TargetURL      string                     `json:"target_url"`
+	Criteria       string                     `json:"criteria,omitempty"`
+	WebRoot        bool                       `json:"web_root,omitempty"`
+	Active         *bool                      `json:"active,omitempty"`
+	Type           string                     `json:"type,omitempty"`
+	APIKeyFile     string                     `json:"api_key_file,omitempty"`
+	APIKeyRef      string                     `json:"api_key_ref,omitempty"`
+	APIKeyVaultRef string                     `json:"api_key_vault_ref,omitempty"`
 }
 type ServiceTLS = gatewayconfig.ServiceTLS
 

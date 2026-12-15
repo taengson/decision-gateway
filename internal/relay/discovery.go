@@ -103,7 +103,7 @@ func (g *Gateway) serveDiscovery(w http.ResponseWriter, r *http.Request, explici
 	for _, m := range g.mappings {
 		if m.ID == id && (m.Active == nil || *m.Active) {
 			if m.Type == "api" {
-				return render(http.StatusOK, discoveryData{Title: "API 서비스를 찾았습니다", Message: "API 클라이언트에 아래 Gateway 경로를 사용하세요.", Path: path, Result: m.Prefix})
+				return render(http.StatusOK, discoveryData{Title: "로컬 LLM 서비스를 찾았습니다", Message: "API 클라이언트에 아래 Gateway 경로를 사용하세요.", Path: path, Result: m.Prefix})
 			}
 			http.Redirect(w, r, (&url.URL{Path: m.Prefix}).String(), http.StatusSeeOther)
 			return http.StatusSeeOther

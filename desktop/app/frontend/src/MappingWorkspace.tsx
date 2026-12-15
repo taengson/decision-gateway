@@ -15,7 +15,7 @@ export function MappingWorkspace({config,savedConfig,selected,keys,busy,pendingA
     {(['web','api'] as const).map(type=>{
      const items=config.mappings.map((m,index)=>({m,index})).filter(({m})=>(m.type==='api'?'api':'web')===type);
      return <div className="mapping-group" key={type}>
-      <div className="mapping-group-heading"><button type="button" className="mapping-group-toggle" aria-expanded={groups[type]} aria-controls={`mapping-list-${type}`} onClick={()=>setGroups(g=>({...g,[type]:!g[type]}))}><span aria-hidden="true">{groups[type]?'▾':'▸'}</span> {type==='web'?'웹 서비스':'API 서비스'} <span>{items.length}</span></button><button type="button" className="mapping-group-add" disabled={busy} aria-label={type==='web'?'웹 서비스 추가':'API 서비스 추가'} onClick={()=>onAdd(type)}>＋ 추가</button></div>
+      <div className="mapping-group-heading"><button type="button" className="mapping-group-toggle" aria-expanded={groups[type]} aria-controls={`mapping-list-${type}`} onClick={()=>setGroups(g=>({...g,[type]:!g[type]}))}><span aria-hidden="true">{groups[type]?'▾':'▸'}</span> {type==='web'?'웹 서비스':'로컬 LLM 서비스'} <span>{items.length}</span></button><button type="button" className="mapping-group-add" disabled={busy} aria-label={type==='web'?'웹 서비스 추가':'로컬 LLM 서비스 추가'} onClick={()=>onAdd(type)}>＋ 추가</button></div>
       <div id={`mapping-list-${type}`} hidden={!groups[type]} className="mapping-service-list">
        {items.map(({m,index})=>{
         const saved=savedConfig?.mappings.find(item=>item.prefix===m.prefix);
@@ -27,13 +27,13 @@ export function MappingWorkspace({config,savedConfig,selected,keys,busy,pendingA
          {(edited||issueIndexes.includes(index))&&<span className={`mapping-service-change${issueIndexes.includes(index)?' invalid':''}`}>{issueIndexes.includes(index)?'설정 확인 필요':'저장 전 변경'}</span>}
         </button>;
        })}
-       {!items.length&&<p className="mapping-group-empty">{type==='web'?'웹 서비스':'API 서비스'}가 없습니다.</p>}
+       {!items.length&&<p className="mapping-group-empty">{type==='web'?'웹 서비스':'로컬 LLM 서비스'}가 없습니다.</p>}
       </div>
      </div>;
     })}
    </aside>
    <div className="mapping-editor-pane" aria-label="선택한 서비스 설정">
-    {config.mappings[selected]?renderEditor(config.mappings[selected],selected):<div className="empty-state"><strong>첫 서비스를 추가하세요</strong><p>브라우저로 사용하는 서비스는 웹, 프로그램에서 호출하는 서비스는 API로 추가합니다.</p><div className="mapping-empty-actions"><button disabled={busy} onClick={()=>onAdd('web')}>웹 서비스 추가</button><button disabled={busy} className="button-secondary" onClick={()=>onAdd('api')}>API 서비스 추가</button></div></div>}
+    {config.mappings[selected]?renderEditor(config.mappings[selected],selected):<div className="empty-state"><strong>첫 서비스를 추가하세요</strong><p>브라우저로 사용하는 서비스는 웹 서비스, 모델 클라이언트가 호출할 LLM 서버는 로컬 LLM 서비스로 추가합니다.</p><div className="mapping-empty-actions"><button disabled={busy} onClick={()=>onAdd('web')}>웹 서비스 추가</button><button disabled={busy} className="button-secondary" onClick={()=>onAdd('api')}>로컬 LLM 서비스 추가</button></div></div>}
    </div>
   </div>
  </div>;

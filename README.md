@@ -4,7 +4,7 @@
 
 서비스마다 다른 접속 주소와 API 키를 데스크톱 앱에서 관리하고, 클라이언트에는 Gateway의 공개 주소를 제공합니다. 대상 서버가 바뀌어도 공개 경로를 유지할 수 있습니다.
 
-- **웹·API 중계** — 서비스별 경로·호스트·포트와 HTTPS 연결
+- **웹·로컬 LLM 중계** — 서비스별 경로·호스트·포트와 HTTPS 연결
 - **로컬 관리** — 서비스 설정, 암호화 API 키 보관함, 의사결정 모델
 - **이용 현황 확인** — 서비스·네트워크별 사용량과 과거 요청 조회
 
@@ -22,8 +22,8 @@
 <tr>
 <td width="50%" valign="top">
 <strong>서비스 설정</strong>
-<p>웹·API 서비스를 등록하고 접속 방식과 HTTPS를 설정합니다.</p>
-<a href="docs/screenshots/services.jpg"><img src="docs/screenshots/services.jpg" alt="웹·API 목록과 서비스 상세 설정" width="480"></a>
+<p>웹·로컬 LLM 서비스를 등록하고 접속 방식과 HTTPS를 설정합니다.</p>
+<a href="docs/screenshots/services.jpg"><img src="docs/screenshots/services.jpg" alt="웹·로컬 LLM 서비스 목록과 서비스 상세 설정" width="480"></a>
 </td>
 <td width="50%" valign="top">
 <strong>라우트 관리</strong>
@@ -39,7 +39,7 @@
 </td>
 <td valign="top">
 <strong>요청 모니터링</strong>
-<p>실시간·24시간·7일 기록에서 오류와 개별 요청을 확인합니다.</p>
+<p>실시간·24시간·7일 기록에서 오류와 개별 요청, IP별 모델 토큰 사용량을 확인합니다.</p>
 <a href="docs/screenshots/monitoring.jpg"><img src="docs/screenshots/monitoring.jpg" alt="기간·결과 필터와 요청 그래프·상세 목록" width="480"></a>
 </td>
 </tr>

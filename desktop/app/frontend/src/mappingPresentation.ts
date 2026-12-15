@@ -1,5 +1,5 @@
 import type {Config,Mapping} from './configTypes';
-export function mappingLabel(m:Mapping,index:number):string{return m.name?.trim()||m.prefix.split('/').filter(Boolean).at(-1)||`새 ${m.type==='api'?'API':'웹'} 서비스 ${index+1}`;}
+export function mappingLabel(m:Mapping,index:number):string{return m.name?.trim()||m.prefix.split('/').filter(Boolean).at(-1)||`새 ${m.type==='api'?'로컬 LLM':'웹'} 서비스 ${index+1}`;}
 export function mappingMethod(m:Mapping):'shared'|'port'|'host'{return m.lan_web_port?'port':m.public_host?'host':'shared';}
 export function mappingSummary(m:Mapping):string{
  if(m.type==='api')return `공유 경로 · ${m.api_key_vault_ref||m.api_key_file||m.api_key_ref?'API 키 연결':'API 키 없음'}`;

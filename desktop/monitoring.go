@@ -4,6 +4,7 @@ import (
 	"math"
 	"net/netip"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -77,23 +78,28 @@ func (h monitorHistogram) percentile(p float64) *float64 {
 }
 
 type monitorKey struct {
-	Minute                                        int64
-	Service, Prefix, Kind, Outcome, Error, Client string
+	Minute                                               int64
+	Service, Prefix, Kind, Outcome, Error, Client, Model string
 }
 type monitorBucket struct {
-	Incoming, Ended, Known, Errors4, Errors5 uint64
-	Hist                                     monitorHistogram
+	Incoming, Ended, Known, Errors4, Errors5              uint64
+	UsageRequests, InputTokens, OutputTokens, TotalTokens uint64
+	Hist                                                  monitorHistogram
 }
 type MonitorMetric struct {
-	Incoming  uint64   `json:"incoming"`
-	Ended     uint64   `json:"ended"`
-	Known     uint64   `json:"known"`
-	Errors4   uint64   `json:"errors4"`
-	Errors5   uint64   `json:"errors5"`
-	P50       *float64 `json:"p50_ms"`
-	P95       *float64 `json:"p95_ms"`
-	Active    int64    `json:"active"`
-	histogram monitorHistogram
+	Incoming      uint64   `json:"incoming"`
+	Ended         uint64   `json:"ended"`
+	Known         uint64   `json:"known"`
+	Errors4       uint64   `json:"errors4"`
+	Errors5       uint64   `json:"errors5"`
+	P50           *float64 `json:"p50_ms"`
+	P95           *float64 `json:"p95_ms"`
+	Active        int64    `json:"active"`
+	UsageRequests uint64   `json:"usage_requests"`
+	InputTokens   uint64   `json:"input_tokens"`
+	OutputTokens  uint64   `json:"output_tokens"`
+	TotalTokens   uint64   `json:"total_tokens"`
+	histogram     monitorHistogram
 }
 
 func (m *MonitorMetric) add(b monitorBucket) {
@@ -102,6 +108,10 @@ func (m *MonitorMetric) add(b monitorBucket) {
 	m.Known += b.Known
 	m.Errors4 += b.Errors4
 	m.Errors5 += b.Errors5
+	m.UsageRequests += b.UsageRequests
+	m.InputTokens += b.InputTokens
+	m.OutputTokens += b.OutputTokens
+	m.TotalTokens += b.TotalTokens
 	m.histogram.merge(b.Hist)
 }
 func (m *MonitorMetric) finish() {
@@ -126,7 +136,15 @@ type MonitorError struct {
 type MonitorClient struct {
 	IP string `json:"ip"`
 	MonitorMetric
-	Last *time.Time `json:"last"`
+	Models []MonitorModelUsage `json:"models"`
+	Last   *time.Time          `json:"last"`
+}
+type MonitorModelUsage struct {
+	Model         string `json:"model"`
+	UsageRequests uint64 `json:"usage_requests"`
+	InputTokens   uint64 `json:"input_tokens"`
+	OutputTokens  uint64 `json:"output_tokens"`
+	TotalTokens   uint64 `json:"total_tokens"`
 }
 type MonitorView struct {
 	Stored         bool             `json:"stored"`
@@ -240,7 +258,7 @@ func (m *requestMonitor) snapshot(e Event) {
 	m.trim(e.Time)
 }
 func keyFor(r MonitorRecord, t time.Time) monitorKey {
-	return monitorKey{Minute: t.Unix() / 60, Service: r.ServerID, Prefix: r.Prefix, Kind: r.Kind, Outcome: r.Outcome, Error: r.ErrorCode, Client: r.ClientIP}
+	return monitorKey{Minute: t.Unix() / 60, Service: r.ServerID, Prefix: r.Prefix, Kind: r.Kind, Outcome: r.Outcome, Error: r.ErrorCode, Client: r.ClientIP, Model: r.Model}
 }
 func clientKey(ip string) string {
 	if ip == "" {
@@ -333,6 +351,12 @@ func (m *requestMonitor) addEnd(r MonitorRecord) {
 	}
 	if r.Kind == "http" && r.Outcome != "interrupted" {
 		b.Hist.add(r.Duration)
+	}
+	if r.UsageKnown {
+		b.UsageRequests++
+		b.InputTokens += r.InputTokens
+		b.OutputTokens += r.OutputTokens
+		b.TotalTokens += r.TotalTokens
 	}
 	m.buckets[k] = b
 	m.details = append(m.details, r)
@@ -476,6 +500,7 @@ func (m *requestMonitor) query(q MonitorQuery, now time.Time) MonitorView {
 	}
 	errorCounts := map[string]uint64{}
 	clients := map[string]*MonitorClient{}
+	clientModels := map[string]map[string]MonitorModelUsage{}
 	for k, b := range m.buckets {
 		if b.Incoming == 0 && b.Ended == 0 {
 			continue
@@ -486,10 +511,28 @@ func (m *requestMonitor) query(q MonitorQuery, now time.Time) MonitorView {
 		key := clientKey(k.Client)
 		client := clients[key]
 		if client == nil {
-			client = &MonitorClient{IP: key}
+			client = &MonitorClient{IP: key, Models: []MonitorModelUsage{}}
 			clients[key] = client
 		}
 		client.add(b)
+		if b.UsageRequests > 0 {
+			models := clientModels[key]
+			if models == nil {
+				models = map[string]MonitorModelUsage{}
+				clientModels[key] = models
+			}
+			model := k.Model
+			if model == "" {
+				model = "모델 미확인"
+			}
+			usage := models[model]
+			usage.Model = model
+			usage.UsageRequests += b.UsageRequests
+			usage.InputTokens += b.InputTokens
+			usage.OutputTokens += b.OutputTokens
+			usage.TotalTokens += b.TotalTokens
+			models[model] = usage
+		}
 		if b.Ended+b.Incoming > 0 {
 			t := time.Unix(k.Minute*60, 0).UTC()
 			if client.Last == nil || client.Last.Before(t) {
@@ -537,6 +580,15 @@ func (m *requestMonitor) query(q MonitorQuery, now time.Time) MonitorView {
 	}
 	for _, client := range clients {
 		client.finish()
+		for _, model := range clientModels[client.IP] {
+			client.Models = append(client.Models, model)
+		}
+		sort.Slice(client.Models, func(i, j int) bool {
+			if client.Models[i].TotalTokens != client.Models[j].TotalTokens {
+				return client.Models[i].TotalTokens > client.Models[j].TotalTokens
+			}
+			return client.Models[i].Model < client.Models[j].Model
+		})
 		result.Clients = append(result.Clients, *client)
 	}
 	sort.Slice(result.Clients, func(i, j int) bool {
@@ -589,6 +641,12 @@ func (m *requestMonitor) query(q MonitorQuery, now time.Time) MonitorView {
 	return result
 }
 func validObservation(e Event) bool {
+	if len(e.Model) > 128 || (e.Model != "" && strings.TrimSpace(e.Model) != e.Model) || e.InputTokens > 1_000_000_000_000 || e.OutputTokens > 1_000_000_000_000 || e.TotalTokens > 1_000_000_000_000 {
+		return false
+	}
+	if !e.UsageKnown && (e.InputTokens != 0 || e.OutputTokens != 0 || e.TotalTokens != 0) {
+		return false
+	}
 	if e.ClientIP != "" {
 		ip, err := netip.ParseAddr(e.ClientIP)
 		if err != nil || ip.Zone() != "" || ip.Unmap().String() != e.ClientIP {

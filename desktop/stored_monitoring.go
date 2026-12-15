@@ -86,6 +86,7 @@ func storedMonitoring(store *monitorstore.Store, q MonitorQuery, now time.Time) 
 	catalog := map[string]monitorService{}
 	services := map[string]*MonitorService{}
 	clients := map[string]*MonitorClient{}
+	clientModels := map[string]map[string]MonitorModelUsage{}
 	errorCounts := map[string]uint64{}
 	page := &monitorPage{}
 	err := store.Scan(since, until, func(r monitorstore.Record) {
@@ -108,6 +109,12 @@ func storedMonitoring(store *monitorstore.Store, q MonitorQuery, now time.Time) 
 			return
 		}
 		b := monitorBucket{Ended: 1}
+		if r.UsageKnown {
+			b.UsageRequests = 1
+			b.InputTokens = r.InputTokens
+			b.OutputTokens = r.OutputTokens
+			b.TotalTokens = r.TotalTokens
+		}
 		if r.Status >= 100 && r.Status <= 599 {
 			b.Known = 1
 		}
@@ -123,10 +130,28 @@ func storedMonitoring(store *monitorstore.Store, q MonitorQuery, now time.Time) 
 		ip := clientKey(r.ClientIP)
 		c := clients[ip]
 		if c == nil {
-			c = &MonitorClient{IP: ip}
+			c = &MonitorClient{IP: ip, Models: []MonitorModelUsage{}}
 			clients[ip] = c
 		}
 		c.add(b)
+		if r.UsageKnown {
+			models := clientModels[ip]
+			if models == nil {
+				models = map[string]MonitorModelUsage{}
+				clientModels[ip] = models
+			}
+			model := r.Model
+			if model == "" {
+				model = "모델 미확인"
+			}
+			usage := models[model]
+			usage.Model = model
+			usage.UsageRequests++
+			usage.InputTokens += r.InputTokens
+			usage.OutputTokens += r.OutputTokens
+			usage.TotalTokens += r.TotalTokens
+			models[model] = usage
+		}
 		if c.Last == nil || r.Time.After(*c.Last) {
 			t := r.Time
 			c.Last = &t
@@ -152,7 +177,7 @@ func storedMonitoring(store *monitorstore.Store, q MonitorQuery, now time.Time) 
 			errorCounts[r.ErrorCode]++
 		}
 		result.DetailCount++
-		record := MonitorRecord{Prefix: id, Event: Event{Version: 2, Type: "request_end", Time: r.Time, RunID: r.RunID, RequestID: r.RequestID, ServerID: id, Status: r.Status, Duration: r.DurationNS, Telemetry: events.Telemetry{ClientIP: r.ClientIP, Started: r.Started, Method: r.Method, Kind: r.Kind, Outcome: r.Outcome, ErrorCode: r.ErrorCode, Stage: r.Stage, Source: r.Source, Connect: r.Connect, TLS: r.TLS, TTFB: r.TTFB}}}
+		record := MonitorRecord{Prefix: id, Event: Event{Version: 2, Type: "request_end", Time: r.Time, RunID: r.RunID, RequestID: r.RequestID, ServerID: id, Status: r.Status, Duration: r.DurationNS, Telemetry: events.Telemetry{ClientIP: r.ClientIP, Model: r.Model, ModelAlias: r.ModelAlias, UsageKnown: r.UsageKnown, InputTokens: r.InputTokens, OutputTokens: r.OutputTokens, TotalTokens: r.TotalTokens, Started: r.Started, Method: r.Method, Kind: r.Kind, Outcome: r.Outcome, ErrorCode: r.ErrorCode, Stage: r.Stage, Source: r.Source, Connect: r.Connect, TLS: r.TLS, TTFB: r.TTFB}}}
 		key := cursorFor(record)
 		if q.Before != nil && !cursorBefore(key, *q.Before) {
 			return
@@ -191,6 +216,15 @@ func storedMonitoring(store *monitorstore.Store, q MonitorQuery, now time.Time) 
 	})
 	for _, c := range clients {
 		c.finish()
+		for _, model := range clientModels[c.IP] {
+			c.Models = append(c.Models, model)
+		}
+		sort.Slice(c.Models, func(i, j int) bool {
+			if c.Models[i].TotalTokens != c.Models[j].TotalTokens {
+				return c.Models[i].TotalTokens > c.Models[j].TotalTokens
+			}
+			return c.Models[i].Model < c.Models[j].Model
+		})
 		result.Clients = append(result.Clients, *c)
 	}
 	sort.Slice(result.Clients, func(i, j int) bool {

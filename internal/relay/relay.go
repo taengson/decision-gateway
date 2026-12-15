@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"log"
 	"net"
@@ -332,6 +333,15 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, u.String(), status)
 		return
 	}
+	if mapping.Type == "api" && len(mapping.ModelAliases) > 0 && r.Method == http.MethodGet && (r.URL.Path == mapping.Prefix+"/v1/models" || r.URL.Path == mapping.Prefix+"/models") {
+		models := make([]map[string]string, 0, len(mapping.ModelAliases))
+		for _, alias := range mapping.ModelAliases {
+			models = append(models, map[string]string{"id": alias.Alias, "object": "model", "owned_by": "decision-gateway"})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": models})
+		return
+	}
 	select {
 	case g.slots <- struct{}{}:
 		defer func() { <-g.slots }()
@@ -355,6 +365,25 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	if mapping.Type == "api" {
+		if alias, err := rewriteModelAlias(r, mapping.Prefix, mapping.ModelAliases); err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				fail(http.StatusRequestEntityTooLarge, "request too large")
+			} else {
+				fail(http.StatusBadRequest, err.Error())
+			}
+			return
+		} else {
+			observation.ModelAlias = alias
+			for _, item := range mapping.ModelAliases {
+				if item.Alias == alias {
+					observation.Model = item.Model
+					break
+				}
+			}
+		}
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 	r = r.WithContext(ctx)
@@ -454,6 +483,20 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			if len(resp.Header.Values("Location")) != 0 {
 				return errors.New("redirects are not supported for API")
+			}
+			contentType := resp.Header.Get("Content-Type")
+			if strings.Contains(strings.ToLower(contentType), "json") || strings.EqualFold(strings.TrimSpace(strings.Split(contentType, ";")[0]), "text/event-stream") {
+				resp.Body = &usageBody{ReadCloser: resp.Body, contentType: contentType, onUsage: func(usage responseUsage) {
+					if usage.Model != "" {
+						observation.Model = usage.Model
+					}
+					if usage.Known {
+						observation.UsageKnown = true
+						observation.InputTokens = usage.InputTokens
+						observation.OutputTokens = usage.OutputTokens
+						observation.TotalTokens = usage.TotalTokens
+					}
+				}}
 			}
 			return nil
 		},

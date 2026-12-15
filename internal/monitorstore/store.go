@@ -17,23 +17,29 @@ import (
 // Record is deliberately an allowlist: URLs, headers, bodies and credentials
 // are not accepted by the storage API.
 type Record struct {
-	Source     string    `json:"status_source,omitempty"`
-	Connect    *int64    `json:"connect_ns,omitempty"`
-	TLS        *int64    `json:"tls_ns,omitempty"`
-	TTFB       *int64    `json:"upstream_ttfb_ns,omitempty"`
-	Time       time.Time `json:"time"`
-	Started    time.Time `json:"started_at"`
-	RequestID  string    `json:"request_id"`
-	RunID      string    `json:"run_id"`
-	Service    string    `json:"service"`
-	ClientIP   string    `json:"client_ip,omitempty"`
-	Method     string    `json:"method"`
-	Kind       string    `json:"kind"`
-	Status     int       `json:"status,omitempty"`
-	Outcome    string    `json:"outcome"`
-	ErrorCode  string    `json:"error_code,omitempty"`
-	Stage      string    `json:"stage,omitempty"`
-	DurationNS int64     `json:"duration_ns"`
+	Source       string    `json:"status_source,omitempty"`
+	Connect      *int64    `json:"connect_ns,omitempty"`
+	TLS          *int64    `json:"tls_ns,omitempty"`
+	TTFB         *int64    `json:"upstream_ttfb_ns,omitempty"`
+	Time         time.Time `json:"time"`
+	Started      time.Time `json:"started_at"`
+	RequestID    string    `json:"request_id"`
+	RunID        string    `json:"run_id"`
+	Service      string    `json:"service"`
+	ClientIP     string    `json:"client_ip,omitempty"`
+	Model        string    `json:"model,omitempty"`
+	ModelAlias   string    `json:"model_alias,omitempty"`
+	UsageKnown   bool      `json:"usage_known,omitempty"`
+	InputTokens  uint64    `json:"input_tokens,omitempty"`
+	OutputTokens uint64    `json:"output_tokens,omitempty"`
+	TotalTokens  uint64    `json:"total_tokens,omitempty"`
+	Method       string    `json:"method"`
+	Kind         string    `json:"kind"`
+	Status       int       `json:"status,omitempty"`
+	Outcome      string    `json:"outcome"`
+	ErrorCode    string    `json:"error_code,omitempty"`
+	Stage        string    `json:"stage,omitempty"`
+	DurationNS   int64     `json:"duration_ns"`
 }
 
 type Summary struct {

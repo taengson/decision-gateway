@@ -22,6 +22,9 @@ func MappingIssues(c Config) []MappingIssue {
 	listenHost, listenPort, _ := net.SplitHostPort(c.Listen)
 	basePort, _ := strconv.Atoi(listenPort)
 	for i, m := range c.Mappings {
+		if err := gatewayconfig.ValidateModelAliases(m.ModelAliases, m.Type); err != nil {
+			issues = append(issues, MappingIssue{Index: i, Prefix: m.Prefix, Field: "model_aliases", Message: "별칭과 실제 모델명을 입력하고 중복 별칭을 제거하세요."})
+		}
 		if m.RewriteOrigin && m.Type == "api" {
 			issues = append(issues, MappingIssue{Index: i, Prefix: m.Prefix, Field: "target_url", Message: "로그인 요청 출처 호환은 웹 서비스에서만 사용할 수 있습니다."})
 		}

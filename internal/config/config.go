@@ -24,24 +24,44 @@ import (
 )
 
 type Mapping struct {
-	Name           string      `json:"name,omitempty"`
-	RewriteOrigin  bool        `json:"rewrite_origin,omitempty"`
-	HTTPS          *ServiceTLS `json:"https,omitempty"`
-	LANWebPort     int         `json:"lan_web_port,omitempty"`
-	PublicHost     string      `json:"public_host,omitempty"`
-	EntryPath      string      `json:"entry_path,omitempty"`
-	Prefix         string      `json:"prefix"`
-	TargetURL      string      `json:"target_url"`
-	Criteria       string      `json:"criteria,omitempty"`
-	WebRoot        bool        `json:"web_root,omitempty"`
-	Active         *bool       `json:"active,omitempty"`
-	Type           string      `json:"type,omitempty"`
-	APIKeyFile     string      `json:"api_key_file,omitempty"`
-	APIKeyRef      string      `json:"api_key_ref,omitempty"`
-	APIKeyVaultRef string      `json:"api_key_vault_ref,omitempty"`
-	APIKey         string      `json:"-"`
-	ID             string      `json:"-"`
-	Target         *url.URL    `json:"-"`
+	ModelAliases   []ModelAlias `json:"model_aliases,omitempty"`
+	Name           string       `json:"name,omitempty"`
+	RewriteOrigin  bool         `json:"rewrite_origin,omitempty"`
+	HTTPS          *ServiceTLS  `json:"https,omitempty"`
+	LANWebPort     int          `json:"lan_web_port,omitempty"`
+	PublicHost     string       `json:"public_host,omitempty"`
+	EntryPath      string       `json:"entry_path,omitempty"`
+	Prefix         string       `json:"prefix"`
+	TargetURL      string       `json:"target_url"`
+	Criteria       string       `json:"criteria,omitempty"`
+	WebRoot        bool         `json:"web_root,omitempty"`
+	Active         *bool        `json:"active,omitempty"`
+	Type           string       `json:"type,omitempty"`
+	APIKeyFile     string       `json:"api_key_file,omitempty"`
+	APIKeyRef      string       `json:"api_key_ref,omitempty"`
+	APIKeyVaultRef string       `json:"api_key_vault_ref,omitempty"`
+	APIKey         string       `json:"-"`
+	ID             string       `json:"-"`
+	Target         *url.URL     `json:"-"`
+}
+
+type ModelAlias struct {
+	Alias string `json:"alias"`
+	Model string `json:"model"`
+}
+
+func ValidateModelAliases(aliases []ModelAlias, kind string) error {
+	if len(aliases) > 100 || (len(aliases) > 0 && kind != "api") {
+		return errors.New("invalid model aliases")
+	}
+	seen := map[string]bool{}
+	for _, a := range aliases {
+		if len(a.Alias) == 0 || len(a.Alias) > 128 || len(a.Model) == 0 || len(a.Model) > 128 || strings.TrimSpace(a.Alias) != a.Alias || strings.TrimSpace(a.Model) != a.Model || strings.ContainsAny(a.Alias+a.Model, "\r\n\t") || seen[a.Alias] {
+			return errors.New("invalid or duplicate model alias")
+		}
+		seen[a.Alias] = true
+	}
+	return nil
 }
 
 type Config struct {
@@ -154,6 +174,9 @@ func load(path string, secrets map[string]string, resolve bool) (*Config, error)
 		}
 		if m.Type != "web" && m.Type != "api" {
 			return nil, errors.New("invalid mapping type")
+		}
+		if err := ValidateModelAliases(m.ModelAliases, m.Type); err != nil {
+			return nil, err
 		}
 		if m.RewriteOrigin && m.Type != "web" {
 			return nil, errors.New("origin rewriting requires a web mapping")

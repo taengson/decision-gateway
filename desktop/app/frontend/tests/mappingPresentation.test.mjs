@@ -18,7 +18,7 @@ test('shared, host and API addresses remain distinct',()=>{
 test('optional display names preserve path identity and unnamed mappings',()=>{
  assert.equal(mappingLabel({name:'마이비',prefix:'/web/mybee',target_url:''},0),'마이비');
  assert.equal(mappingLabel({prefix:'/web/mybee',target_url:''},0),'mybee');
- assert.equal(mappingLabel({prefix:'',type:'api',target_url:''},3),'새 API 서비스 4');
+ assert.equal(mappingLabel({prefix:'',type:'api',target_url:''},3),'새 로컬 LLM 서비스 4');
 });
 
 test('new services get distinct usable shared paths without a service port',()=>{
