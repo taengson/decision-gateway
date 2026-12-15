@@ -50,6 +50,8 @@ Linux에서는 위 경로의 `macos`를 `linux`로 바꿉니다. CLI 설정을 �
 
 Windows 데스크톱 앱은 PowerShell에서 `./scripts/windows/build.ps1`로 빌드하고 `./scripts/windows/run.ps1`로 실행합니다. Go 1.26 이상과 Node.js/npm이 필요합니다. 기본 웹·API 중계와 저장된 IPv4 경로 조회·적용을 우선 지원합니다. 모델 자동 관리와 Windows에서의 실제 GUI·관리자 인증 전체 인수는 아직 남아 있습니다. Windows CLI는 `./scripts/windows/build.ps1 -Cli`로 빌드하고 `./scripts/windows/run.ps1 -Cli -Check` 또는 `./scripts/windows/run.ps1 -Cli`로 실행합니다. CLI 빌드에는 Go 1.22 이상이 필요하며 Unix 권한 비트에 의존하는 API 키 파일 입력은 Windows에서 아직 지원하지 않습니다.
 
+Windows에서 Go가 없으면 `./scripts/windows/install.ps1`로 설치를 지원합니다. 데스크톱 빌드는 Go 1.26 이상, `-Cli`는 1.22 이상을 확인합니다. 설치·빌드 스크립트는 실행할 때 시스템과 사용자 PATH를 현재 스크립트에 반영하므로 기존 PowerShell 창에서도 새 Go 경로를 찾을 수 있습니다. 부모 PowerShell 창의 PATH 자체는 바뀌지 않으므로 직접 `go version`을 실행하려면 새 창을 열어야 할 수 있습니다. Node.js/npm은 별도 설치가 필요합니다. 여러 Go 버전이 있으면 현재 PATH에서 먼저 발견되는 버전이 사용됩니다.
+
 ## 설정 교체와 복구
 
 전용 비관리자 서비스 계정과 비특권 포트를 사용하고, 설정과 백업 및 TLS 개인키·API 키 파일은 서비스 계정과 관리자에게 필요한 최소한의 접근만 허용합니다. 계정 생성이나 서비스 등록은 운영자의 승인 후 별도로 수행합니다. API 키는 명령줄, 예시, 로그에 넣지 않습니다.

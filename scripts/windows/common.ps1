@@ -8,6 +8,26 @@ function Get-HostArch {
         default { throw "Unsupported architecture: $arch" }
     }
 }
+function Refresh-ToolPath {
+    param(
+        [string]$MachinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine'),
+        [string]$UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    )
+    # Keep the caller's existing order, including custom paths. A child script
+    # cannot update its parent shell, so each entry point refreshes its own PATH.
+    $paths = @($env:PATH -split ';' | Where-Object { $_ })
+    $extra = @($MachinePath -split ';') + @($UserPath -split ';')
+    if ($env:ProgramFiles) {
+        $goBin = Join-Path $env:ProgramFiles 'Go\bin'
+        if (Test-Path -LiteralPath (Join-Path $goBin 'go.exe') -PathType Leaf) { $extra += $goBin }
+    }
+    foreach ($entry in $extra) {
+        if (-not $entry) { continue }
+        $entry = [Environment]::ExpandEnvironmentVariables($entry.Trim())
+        if ($entry -and -not ($paths | Where-Object { $_.TrimEnd('\') -ieq $entry.TrimEnd('\') })) { $paths += $entry }
+    }
+    $env:PATH = $paths -join ';'
+}
 function Test-GoVersion {
     param([int]$MinimumMinor = 22)
     if (-not (Get-Command go -ErrorAction SilentlyContinue)) { return $false }

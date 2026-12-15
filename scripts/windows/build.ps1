@@ -8,6 +8,7 @@ try {
     if ($Help) { Write-Output 'Usage: build.ps1 [-Cli] (default: desktop app)'; exit 0 }
     . (Join-Path $PSScriptRoot 'common.ps1')
     $arch = Get-HostArch
+    Refresh-ToolPath
     if ($Cli) { Assert-GoVersion } else { Assert-GoVersion -MinimumMinor 26 }
     $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
     $out = if ($Cli) { Join-Path $root "dist/windows-$arch" } else { Join-Path $root "dist/desktop/windows-$arch" }
