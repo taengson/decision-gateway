@@ -46,7 +46,7 @@
 <tr>
 <td valign="top">
 <strong>로컬 모델</strong>
-<p>Vela·Kai 모델을 관리하고 최초 웹 접속의 서비스 찾기에 활용합니다.</p>
+<p>macOS·Linux에서 Vela·Kai 모델을 관리하고 최초 웹 접속의 서비스 찾기에 활용합니다.</p>
 <a href="docs/screenshots/models.jpg"><img src="docs/screenshots/models.jpg" alt="의사결정 모델 선택과 서비스 찾기" width="480"></a>
 </td>
 <td valign="top">
@@ -59,26 +59,34 @@
 
 ## 빠른 시작
 
-데스크톱 빌드에는 **Go 1.26 이상과 Node.js/npm**이 필요합니다. 저장소 루트에서 실행하세요.
+데스크톱 빌드에는 **Go 1.26 이상과 Node.js/npm**이 필요합니다. 운영체제에 맞는 명령을 저장소 루트에서 실행하세요.
+
+### macOS
 
 ```sh
-# macOS
 ./scripts/macos/build.sh
 ./scripts/macos/run.sh
+```
 
-# Linux
+### Linux
+
+GTK·WebKitGTK 개발 라이브러리도 필요합니다. 자세한 내용은 [빌드·운영 가이드](docs/usage/build-and-operations.md)를 참고하세요.
+
+```sh
 ./scripts/linux/build.sh
 ./scripts/linux/run.sh
 ```
 
-Windows PowerShell:
+### Windows
+
+Microsoft Edge WebView2 Runtime이 필요합니다. **PowerShell**에서 다음 명령으로 빌드하고 실행하세요.
 
 ```powershell
-./scripts/windows/build.ps1
-./scripts/windows/run.ps1
+.\scripts\windows\build.ps1
+.\scripts\windows\run.ps1
 ```
 
-macOS·Ubuntu와 Windows 데스크톱 앱을 개발 중입니다. Windows는 기본 웹·API 중계와 라우트 설정을 우선 지원하며, 모델 자동 관리는 아직 지원하지 않습니다. Windows의 실제 GUI 전체 흐름과 관리자 인증을 통한 라우트 적용은 추가 인수가 필요합니다. 플랫폼별 필수 조건과 CLI 실행은 [빌드·운영 가이드](docs/usage/build-and-operations.md)를 참고하세요.
+macOS·Linux·Windows 데스크톱 앱을 개발 중입니다. Windows에서는 사용자가 앱 동작을 확인했으며, 의사결정 모델 연결은 아직 확인하지 못했습니다. Windows의 모델 자동 관리는 아직 지원하지 않습니다. 관리자 인증을 통한 라우트 적용 등 전체 검증은 추가로 필요합니다. 플랫폼별 필수 조건과 CLI 실행은 [빌드·운영 가이드](docs/usage/build-and-operations.md)를 참고하세요.
 
 현재 개발 중이며 Gateway 자체 사용자 인증은 아직 지원하지 않습니다. 플랫폼별 검증 범위와 미완료 기능은 [남은 작업](docs/works/remaining-work-2026-11-25.md)에 정리되어 있습니다.
 
