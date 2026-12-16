@@ -1,4 +1,5 @@
 export type ServiceTLS = {cert_file:string;key_file:string;ca_file?:string};
 export type Mapping = {model_aliases?:{alias:string;model:string}[];name?:string;rewrite_origin?:boolean;https?:ServiceTLS;prefix:string; target_url:string; entry_path?:string; public_host?:string; lan_web_port?:number; criteria?:string; type?:string; active?:boolean; api_key_file?:string; api_key_ref?:string; api_key_vault_ref?:string; web_root?:boolean};
-export type ModelPool = {prefix:string; candidates:{service:string; alias:string}[]};
+export type ModelPool = {affinity_minutes?:number;selection_method?:'health_check'|'round_robin';prefix:string; candidates:{service:string; alias:string}[]};
+export type PoolAssignment = {pool:string;client_ip:string;service:string;alias:string;active_requests:number;expires_at?:string;reset_pending?:boolean;fallback?:boolean};
 export type Config = {lan_http?:boolean;listen?:string; decision?:{enabled:boolean; model:string; timeout_seconds?:number}; mappings:Mapping[]; model_pools?:ModelPool[]; private?:{http?:boolean;access_policy_ref?:string;public_origin:string; cert_file:string; key_file:string; client_cidrs:string[]}};

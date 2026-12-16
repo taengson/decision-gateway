@@ -5,11 +5,18 @@ import (
 	"strings"
 )
 
+const (
+	ModelPoolSelectionHealthCheck = "health_check"
+	ModelPoolSelectionRoundRobin  = "round_robin"
+)
+
 // ModelPool exposes aliases from active API mappings under one public prefix.
-// The first candidate is the deterministic target for auto.
+// SelectionMethod controls candidate health checks for auto requests.
 type ModelPool struct {
-	Prefix     string          `json:"prefix"`
-	Candidates []PoolCandidate `json:"candidates"`
+	Prefix          string          `json:"prefix"`
+	Candidates      []PoolCandidate `json:"candidates"`
+	AffinityMinutes int             `json:"affinity_minutes,omitempty"`
+	SelectionMethod string          `json:"selection_method,omitempty"`
 }
 
 type PoolCandidate struct {
@@ -22,6 +29,12 @@ func ValidateModelPools(pools []ModelPool, mappings []Mapping) error {
 		return fmt.Errorf("too many model pools")
 	}
 	for i, p := range pools {
+		if p.SelectionMethod != "" && p.SelectionMethod != ModelPoolSelectionHealthCheck && p.SelectionMethod != ModelPoolSelectionRoundRobin {
+			return fmt.Errorf("model pool %s has invalid selection method %q", p.Prefix, p.SelectionMethod)
+		}
+		if p.AffinityMinutes != 0 && (p.AffinityMinutes < 1 || p.AffinityMinutes > 55 || (p.AffinityMinutes >= 5 && p.AffinityMinutes%5 != 0)) {
+			return fmt.Errorf("model pool %s affinity must be 1 to 4 minutes or 5 to 55 minutes in 5 minute increments", p.Prefix)
+		}
 		if ValidatePath(p.Prefix) != nil || p.Prefix == "/" || strings.HasSuffix(p.Prefix, "/") || strings.ContainsAny(p.Prefix, "%?#") || p.Prefix == "/__gateway" || strings.HasPrefix(p.Prefix, "/__gateway/") || strings.HasPrefix("/__gateway", p.Prefix+"/") {
 			return fmt.Errorf("invalid model pool prefix %q", p.Prefix)
 		}

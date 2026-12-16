@@ -36,21 +36,46 @@ type Telemetry struct {
 
 type Event struct {
 	Telemetry
-	Version       int       `json:"version"`
-	RunID         string    `json:"run_id"`
-	Type          string    `json:"type"`
-	Time          time.Time `json:"time"`
-	Request       string    `json:"request_id,omitempty"`
-	Server        string    `json:"server_id,omitempty"`
-	Status        int       `json:"status,omitempty"`
-	Duration      int64     `json:"duration_ns,omitempty"`
-	Code          string    `json:"code,omitempty"`
-	Total         uint64    `json:"total,omitempty"`
-	Errors4       uint64    `json:"errors_4xx,omitempty"`
-	Errors5       uint64    `json:"errors_5xx,omitempty"`
-	DurationTotal int64     `json:"duration_total_ns,omitempty"`
-	Dropped       uint64    `json:"dropped,omitempty"`
-	ack           chan struct{}
+	Version        int              `json:"version"`
+	RunID          string           `json:"run_id"`
+	Type           string           `json:"type"`
+	Time           time.Time        `json:"time"`
+	Request        string           `json:"request_id,omitempty"`
+	Server         string           `json:"server_id,omitempty"`
+	Status         int              `json:"status,omitempty"`
+	Duration       int64            `json:"duration_ns,omitempty"`
+	Code           string           `json:"code,omitempty"`
+	Total          uint64           `json:"total,omitempty"`
+	Errors4        uint64           `json:"errors_4xx,omitempty"`
+	Errors5        uint64           `json:"errors_5xx,omitempty"`
+	DurationTotal  int64            `json:"duration_total_ns,omitempty"`
+	Dropped        uint64           `json:"dropped,omitempty"`
+	ControlID      string           `json:"control_id,omitempty"`
+	PoolPrefix     string           `json:"pool_prefix,omitempty"`
+	Assignments    []PoolAssignment `json:"assignments,omitempty"`
+	CandidateLoads []CandidateLoad  `json:"candidate_loads,omitempty"`
+	ControlError   string           `json:"control_error,omitempty"`
+	ack            chan struct{}
+}
+
+type CandidateLoad struct {
+	Service   string  `json:"service"`
+	Alias     string  `json:"alias"`
+	Available bool    `json:"available"`
+	Status    string  `json:"status"`
+	Running   float64 `json:"running"`
+	Waiting   float64 `json:"waiting"`
+}
+
+type PoolAssignment struct {
+	Pool         string     `json:"pool"`
+	ClientIP     string     `json:"client_ip"`
+	Service      string     `json:"service"`
+	Alias        string     `json:"alias"`
+	Active       int        `json:"active_requests"`
+	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
+	ResetPending bool       `json:"reset_pending,omitempty"`
+	Fallback     bool       `json:"fallback,omitempty"`
 }
 
 // Keep the original wire contract byte-for-field compatible, including Go
@@ -137,6 +162,29 @@ func (r *Reporter) Lifecycle(kind, code string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.emit(Event{Type: kind, Code: code})
+}
+
+// ControlReply writes private parent-management results through the same
+// ordered output queue as events. It waits for queue capacity so a result is
+// never silently dropped and may always be refreshed by the next query.
+func (r *Reporter) ControlReply(id, kind, prefix string, assignments []PoolAssignment, controlError string) bool {
+	return r.ControlReplyWithLoads(id, kind, prefix, assignments, nil, controlError)
+}
+
+func (r *Reporter) ControlReplyWithLoads(id, kind, prefix string, assignments []PoolAssignment, loads []CandidateLoad, controlError string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e := Event{Version: r.version, RunID: r.runID, Type: kind, Time: time.Now().UTC(), ControlID: id, PoolPrefix: prefix, Assignments: assignments, CandidateLoads: loads, ControlError: controlError}
+	if r.version == 2 {
+		r.sequence++
+		e.Sequence = r.sequence
+	}
+	select {
+	case r.queue <- e:
+		return true
+	case <-r.failed:
+		return false
+	}
 }
 
 func (r *Reporter) Request(id, server string, status int, duration time.Duration) {

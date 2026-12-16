@@ -167,3 +167,34 @@ func TestModelPoolUpstreamErrorDoesNotRetry(t *testing.T) {
 		t.Fatalf("direct service status=%d calls=%d", w.Code, fallbackCalls.Load())
 	}
 }
+
+func TestModelPoolAutoAffinityAcrossClients(t *testing.T) {
+	calls := make(chan string, 8)
+	upstream := func(name string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var b struct {
+				Model string `json:"model"`
+			}
+			json.NewDecoder(r.Body).Decode(&b)
+			calls <- name + ":" + b.Model
+			w.WriteHeader(204)
+		}))
+	}
+	a, b := upstream("a"), upstream("b")
+	defer a.Close()
+	defer b.Close()
+	c := load(t, `{"mappings":[{"prefix":"/a","target_url":"`+a.URL+`","type":"api","model_aliases":[{"alias":"fast","model":"model-a"}]},{"prefix":"/b","target_url":"`+b.URL+`","type":"api","model_aliases":[{"alias":"smart","model":"model-b"}]}],"model_pools":[{"prefix":"/models","affinity_minutes":5,"candidates":[{"service":"/a","alias":"fast"},{"service":"/b","alias":"smart"}]}]}`)
+	g := relay.New(c)
+	for _, tc := range []struct{ ip, model, want string }{{"192.0.2.1", "auto", "a:model-a"}, {"192.0.2.2", "auto", "b:model-b"}, {"192.0.2.1", "auto", "a:model-a"}, {"192.0.2.2", "fast", "a:model-a"}, {"192.0.2.2", "auto", "b:model-b"}} {
+		req := httptest.NewRequest("POST", "http://gateway/models/v1/completions", strings.NewReader(`{"model":"`+tc.model+`"}`))
+		req.RemoteAddr = tc.ip + ":1234"
+		w := httptest.NewRecorder()
+		g.ServeHTTP(w, req)
+		if w.Code != 204 {
+			t.Fatalf("%s: %d %s", tc.ip, w.Code, w.Body.String())
+		}
+		if got := <-calls; got != tc.want {
+			t.Fatalf("got %s want %s", got, tc.want)
+		}
+	}
+}

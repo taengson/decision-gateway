@@ -28,6 +28,8 @@ type Gateway struct {
 	portMappings  map[int]int
 	mappings      []config.Mapping
 	pools         []config.ModelPool
+	affinity      *affinityTable
+	health        *modelHealthCache
 	transport     *http.Transport
 	apiTransport  *http.Transport
 	slots         chan struct{}
@@ -39,6 +41,20 @@ type Gateway struct {
 
 // Observe attaches the optional management stream before serving requests.
 func (g *Gateway) Observe(reporter *events.Reporter) { g.observer = reporter }
+
+func (g *Gateway) PoolAssignments() []PoolAssignment {
+	return g.affinity.snapshot(g.pools)
+}
+
+func (g *Gateway) ResetPoolAssignments(prefix string) bool {
+	for _, pool := range g.pools {
+		if pool.Prefix == prefix {
+			g.affinity.resetPool(prefix)
+			return true
+		}
+	}
+	return false
+}
 
 func New(c *config.Config) *Gateway {
 	t := &http.Transport{Proxy: nil, DialContext: targetDialer().DialContext, TLSHandshakeTimeout: 3 * time.Second, ResponseHeaderTimeout: 15 * time.Second}
@@ -58,7 +74,7 @@ func New(c *config.Config) *Gateway {
 			ports[m.LANWebPort] = i
 		}
 	}
-	return &Gateway{listen: c.Listen, hostMappings: hosts, portMappings: ports, mappings: append([]config.Mapping(nil), c.Mappings...), pools: c.ModelPools, transport: t, apiTransport: apiTransport, slots: make(chan struct{}, 16), private: c.Private, decision: c.Decision, decisionSlots: make(chan struct{}, 2)}
+	return &Gateway{listen: c.Listen, hostMappings: hosts, portMappings: ports, mappings: append([]config.Mapping(nil), c.Mappings...), pools: c.ModelPools, affinity: newAffinityTable(), health: newModelHealthCache(), transport: t, apiTransport: apiTransport, slots: make(chan struct{}, 16), private: c.Private, decision: c.Decision, decisionSlots: make(chan struct{}, 2)}
 }
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -242,7 +258,28 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			chosen := 0
-			if requested != "auto" {
+			if requested == "auto" {
+				g.affinity.sweep(g.pools)
+				available := g.availablePoolCandidates(pool)
+				var loads []CandidateLoad
+				if pool.SelectionMethod != config.ModelPoolSelectionRoundRobin {
+					loads = g.poolLoads(pool, available)
+				}
+				index, release, selectErr := g.affinity.acquireWithLoads(pool, observation.ClientIP, available, loads)
+				if selectErr != nil {
+					fail(http.StatusServiceUnavailable, selectErr.Error())
+					return
+				}
+				defer release()
+				chosen = index
+				if chosen != 0 {
+					_, err = rewriteModelAlias(r, pool.Prefix, []config.ModelAlias{{Alias: aliases[0].Model, Model: aliases[chosen].Model}})
+					if err != nil {
+						fail(http.StatusBadRequest, "invalid model request")
+						return
+					}
+				}
+			} else {
 				for i, c := range pool.Candidates {
 					if c.Alias == requested {
 						chosen = i

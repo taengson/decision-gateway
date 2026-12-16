@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/sha256"
+	"decision-gateway/internal/events"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,6 +33,7 @@ func (m *Manager) start(v *version) error {
 	}
 	m.generation++
 	p := &child{done: make(chan struct{}), ready: make(chan struct{}), generation: m.generation, version: v}
+	p.pending = make(map[string]chan Event)
 	p.services = make(map[string]monitorService)
 	for _, mp := range c.Mappings {
 		key := fmt.Sprintf("%x", sha256.Sum256([]byte(mp.Prefix)))
@@ -120,7 +122,7 @@ func (m *Manager) failedStart(p *child) {
 }
 func (m *Manager) consume(p *child, out io.ReadCloser) {
 	scanner := bufio.NewScanner(out)
-	scanner.Buffer(make([]byte, 4096), 65536)
+	scanner.Buffer(make([]byte, 4096), 8<<20)
 	for scanner.Scan() {
 		var e Event
 		if json.Unmarshal(scanner.Bytes(), &e) == nil {
@@ -179,6 +181,17 @@ func (m *Manager) event(p *child, e Event) {
 	}
 	p.eventVersion = e.Version
 	switch e.Type {
+	case "pool_assignments", "pool_reset", "pool_loads", "candidate_load", "control_error":
+		if e.Version != 2 || e.ControlID == "" || len(e.ControlID) > 64 {
+			return
+		}
+		if reply := p.pending[e.ControlID]; reply != nil {
+			select {
+			case reply <- e:
+			default:
+			}
+			delete(p.pending, e.ControlID)
+		}
 	case "failed":
 		if m.state == Starting && (e.Code == "listen_in_use" || e.Code == "listen_address_unavailable" || e.Code == "listen_failed") {
 			p.startCode = e.Code
@@ -232,6 +245,103 @@ func (m *Manager) event(p *child, e Event) {
 			m.monitor.snapshot(e)
 		}
 	}
+}
+
+func (m *Manager) poolControl(kind, prefix string) (Event, error) {
+	return m.poolControlCandidate(kind, prefix, "", "")
+}
+
+func (m *Manager) poolControlCandidate(kind, prefix, service, alias string) (Event, error) {
+	m.mu.Lock()
+	p := m.process
+	if p == nil || m.state != Running || p.eventVersion != 2 {
+		m.mu.Unlock()
+		return Event{}, errors.New("실행 중인 Gateway에서 배정 정보를 확인할 수 없습니다")
+	}
+	p.controlSeq++
+	id := fmt.Sprintf("pool-%d", p.controlSeq)
+	reply := make(chan Event, 1)
+	p.pending[id] = reply
+	m.mu.Unlock()
+
+	frame, err := json.Marshal(struct {
+		ID      string `json:"id"`
+		Type    string `json:"type"`
+		Prefix  string `json:"prefix,omitempty"`
+		Service string `json:"service,omitempty"`
+		Alias   string `json:"alias,omitempty"`
+	}{ID: id, Type: kind, Prefix: prefix, Service: service, Alias: alias})
+	if err == nil {
+		frame = append(frame, '\n')
+		p.controlMu.Lock()
+		for len(frame) > 0 && err == nil {
+			var n int
+			n, err = p.stdin.Write(frame)
+			if n == 0 && err == nil {
+				err = io.ErrShortWrite
+			}
+			frame = frame[n:]
+		}
+		p.controlMu.Unlock()
+	}
+	if err != nil {
+		m.mu.Lock()
+		delete(p.pending, id)
+		m.mu.Unlock()
+		return Event{}, errors.New("Gateway에 배정 정보 요청을 전달하지 못했습니다")
+	}
+
+	timer := time.NewTimer(15 * time.Second)
+	defer timer.Stop()
+	select {
+	case event := <-reply:
+		if event.ControlError != "" {
+			return event, errors.New("Gateway에서 배정 정보를 처리하지 못했습니다")
+		}
+		return event, nil
+	case <-p.done:
+		return Event{}, errors.New("Gateway가 종료되어 배정 정보를 확인하지 못했습니다")
+	case <-timer.C:
+		m.mu.Lock()
+		delete(p.pending, id)
+		m.mu.Unlock()
+		return Event{}, errors.New("배정 정보 응답 시간이 초과되었습니다")
+	}
+}
+
+func (m *Manager) CandidateLoad(service, alias string) (events.CandidateLoad, error) {
+	event, err := m.poolControlCandidate("candidate_load", "", service, alias)
+	if err != nil {
+		return events.CandidateLoad{}, err
+	}
+	if len(event.CandidateLoads) != 1 {
+		return events.CandidateLoad{}, errors.New("모델 상태 응답이 올바르지 않습니다")
+	}
+	return event.CandidateLoads[0], nil
+}
+
+func (m *Manager) PoolLoads(prefix string) ([]events.CandidateLoad, error) {
+	event, err := m.poolControl("pool_loads", prefix)
+	if err != nil {
+		return nil, err
+	}
+	return event.CandidateLoads, nil
+}
+
+func (m *Manager) PoolAssignments(prefix string) ([]PoolAssignment, error) {
+	event, err := m.poolControl("pool_assignments", prefix)
+	if err != nil {
+		return nil, err
+	}
+	return event.Assignments, nil
+}
+
+func (m *Manager) ResetPoolAssignments(prefix string) error {
+	if prefix == "" {
+		return errors.New("공통 공개 경로를 확인하세요")
+	}
+	_, err := m.poolControl("reset_pool_assignments", prefix)
+	return err
 }
 func (m *Manager) stop() {
 	m.mu.Lock()

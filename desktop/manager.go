@@ -36,21 +36,28 @@ const (
 
 type Event struct {
 	events.Telemetry
-	Version       int       `json:"version"`
-	RunID         string    `json:"run_id"`
-	Type          string    `json:"type"`
-	Time          time.Time `json:"time"`
-	RequestID     string    `json:"request_id"`
-	ServerID      string    `json:"server_id"`
-	Status        int       `json:"status"`
-	Duration      int64     `json:"duration_ns"`
-	Code          string    `json:"code"`
-	Total         uint64    `json:"total"`
-	Errors4       uint64    `json:"errors_4xx"`
-	Errors5       uint64    `json:"errors_5xx"`
-	DurationTotal int64     `json:"duration_total_ns"`
-	Dropped       uint64    `json:"dropped"`
+	Version        int                     `json:"version"`
+	RunID          string                  `json:"run_id"`
+	Type           string                  `json:"type"`
+	Time           time.Time               `json:"time"`
+	RequestID      string                  `json:"request_id"`
+	ServerID       string                  `json:"server_id"`
+	Status         int                     `json:"status"`
+	Duration       int64                   `json:"duration_ns"`
+	Code           string                  `json:"code"`
+	Total          uint64                  `json:"total"`
+	Errors4        uint64                  `json:"errors_4xx"`
+	Errors5        uint64                  `json:"errors_5xx"`
+	DurationTotal  int64                   `json:"duration_total_ns"`
+	Dropped        uint64                  `json:"dropped"`
+	ControlID      string                  `json:"control_id,omitempty"`
+	PoolPrefix     string                  `json:"pool_prefix,omitempty"`
+	Assignments    []events.PoolAssignment `json:"assignments,omitempty"`
+	CandidateLoads []events.CandidateLoad  `json:"candidate_loads,omitempty"`
+	ControlError   string                  `json:"control_error,omitempty"`
 }
+
+type PoolAssignment = events.PoolAssignment
 type Status struct {
 	State                            State
 	RecoveryError                    bool
@@ -115,6 +122,9 @@ type child struct {
 	services     map[string]monitorService
 	sequence     uint64
 	eventVersion int
+	controlMu    sync.Mutex
+	controlSeq   uint64
+	pending      map[string]chan Event
 }
 type Manager struct {
 	op           sync.Mutex

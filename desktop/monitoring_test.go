@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	gatewayconfig "decision-gateway/internal/config"
 	"decision-gateway/internal/events"
 	"encoding/json"
 	"net/http"
@@ -259,6 +260,70 @@ func TestManagerV2MonitoringEndToEnd(t *testing.T) {
 	v = m.RequestMonitoring(MonitorQuery{})
 	if v.Running || v.Metrics.Active != 0 || v.Metrics.Ended != 2 {
 		t.Fatal("stop lost history or left active requests")
+	}
+}
+
+func TestManagerPoolAssignmentsAndDeferredReset(t *testing.T) {
+	releaseUpstream := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+		case <-releaseUpstream:
+		}
+	}))
+	defer upstream.Close()
+	defer close(releaseUpstream)
+	manager, err := OpenAt(binary(t), filepath.Join(t.TempDir(), "pool-manager"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Shutdown(true)
+	addr := freePort(t)
+	config := Config{Listen: addr, Mappings: []Mapping{{Prefix: "/llm", Type: "api", TargetURL: upstream.URL, ModelAliases: []gatewayconfig.ModelAlias{{Alias: "fast", Model: "model-fast"}}}}, ModelPools: []gatewayconfig.ModelPool{{Prefix: "/models", Candidates: []gatewayconfig.PoolCandidate{{Service: "/llm", Alias: "fast"}}}}}
+	if err = manager.Save(config); err != nil {
+		t.Fatal(err)
+	}
+	if err = manager.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = manager.PoolAssignments(""); err != nil {
+		t.Fatalf("initial pool assignment query failed: %v", err)
+	}
+	response, err := http.Post("http://"+addr+"/models/v1/chat/completions", "application/json", strings.NewReader(`{"model":"auto","messages":[],"stream":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitAssignments := func(check func([]PoolAssignment) bool) []PoolAssignment {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			assignments, queryErr := manager.PoolAssignments("")
+			if queryErr == nil && check(assignments) {
+				return assignments
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		assignments, queryErr := manager.PoolAssignments("")
+		t.Fatalf("pool assignment state not reached: %+v, %v", assignments, queryErr)
+		return nil
+	}
+	assigned := waitAssignments(func(a []PoolAssignment) bool {
+		return len(a) == 1 && a[0].ClientIP == "127.0.0.1" && a[0].Alias == "fast" && a[0].Active == 1
+	})
+	if err = manager.ResetPoolAssignments("/models"); err != nil {
+		t.Fatal(err)
+	}
+	assigned = waitAssignments(func(a []PoolAssignment) bool { return len(a) == 1 && a[0].ResetPending })
+	if !assigned[0].ResetPending {
+		t.Fatal("reset was not deferred while a request was active")
+	}
+	_ = response.Body.Close()
+	waitAssignments(func(a []PoolAssignment) bool { return len(a) == 0 })
+	if err = manager.Stop(true); err != nil {
+		t.Fatal(err)
 	}
 }
 func TestMonitorNoObservationIsNotZeroTraffic(t *testing.T) {

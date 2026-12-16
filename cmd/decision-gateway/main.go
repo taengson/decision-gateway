@@ -23,6 +23,14 @@ import (
 	"decision-gateway/internal/relay"
 )
 
+type parentControl struct {
+	ID      string `json:"id"`
+	Type    string `json:"type"`
+	Prefix  string `json:"prefix,omitempty"`
+	Service string `json:"service,omitempty"`
+	Alias   string `json:"alias,omitempty"`
+}
+
 func main() {
 	path := flag.String("config", "", "path to JSON configuration")
 	check := flag.Bool("check", false, "validate configuration without listening")
@@ -127,9 +135,6 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if *parentStdin {
-		go func() { _, _ = io.Copy(io.Discard, parentReader); stop() }()
-	}
 	gateway := relay.New(c)
 	if reporter != nil {
 		gateway.Observe(reporter)
@@ -145,6 +150,60 @@ func main() {
 					return
 				case <-ticker.C:
 					reporter.Snapshot()
+				}
+			}
+		}()
+	}
+	if *parentStdin {
+		go func() {
+			defer stop()
+			if reporter == nil {
+				_, _ = io.Copy(io.Discard, parentReader)
+				return
+			}
+			scanner := bufio.NewScanner(parentReader)
+			scanner.Buffer(make([]byte, 1024), 8192)
+			for scanner.Scan() {
+				var request parentControl
+				if json.Unmarshal(scanner.Bytes(), &request) != nil || len(request.ID) == 0 || len(request.ID) > 64 || len(request.Prefix) > 256 || len(request.Service) > 256 || len(request.Alias) > 256 {
+					continue
+				}
+				kind, prefix, controlErr := "control_error", request.Prefix, "unknown command"
+				var assignments []events.PoolAssignment
+				var loads []events.CandidateLoad
+				switch request.Type {
+				case "pool_assignments":
+					kind, controlErr = "pool_assignments", ""
+					for _, a := range gateway.PoolAssignments() {
+						if request.Prefix == "" || a.Pool == request.Prefix {
+							assignments = append(assignments, events.PoolAssignment{Pool: a.Pool, ClientIP: a.ClientIP, Service: a.Service, Alias: a.Alias, Active: a.Active, ExpiresAt: a.ExpiresAt, ResetPending: a.ResetPending, Fallback: a.Fallback})
+						}
+					}
+				case "reset_pool_assignments":
+					kind = "pool_reset"
+					if request.Prefix == "" || !gateway.ResetPoolAssignments(request.Prefix) {
+						controlErr = "pool not found"
+					} else {
+						controlErr = ""
+					}
+				case "pool_loads":
+					kind = "pool_loads"
+					values, err := gateway.PoolLoads(prefix)
+					if err != nil {
+						controlErr = "pool not found"
+					} else {
+						controlErr = ""
+						for _, v := range values {
+							loads = append(loads, events.CandidateLoad{Service: v.Service, Alias: v.Alias, Available: v.Available, Status: v.Status, Running: v.Running, Waiting: v.Waiting})
+						}
+					}
+				case "candidate_load":
+					kind, controlErr = "candidate_load", ""
+					v := gateway.CandidateLoad(request.Service, request.Alias)
+					loads = append(loads, events.CandidateLoad{Service: v.Service, Alias: v.Alias, Available: v.Available, Status: v.Status, Running: v.Running, Waiting: v.Waiting})
+				}
+				if !reporter.ControlReplyWithLoads(request.ID, kind, prefix, assignments, loads, controlErr) {
+					return
 				}
 			}
 		}()

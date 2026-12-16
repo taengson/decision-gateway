@@ -22,6 +22,20 @@ func TestValidateModelPools(t *testing.T) {
 		{"duplicate", []ModelPool{{Prefix: "/models", Candidates: []PoolCandidate{{Service: "/one", Alias: "first"}, {Service: "/two", Alias: "first"}}}}, false},
 		{"reserved alias", []ModelPool{{Prefix: "/models", Candidates: []PoolCandidate{{Service: "/one", Alias: "auto"}}}}, false},
 	}
+	for _, minutes := range []int{-5, 6, 60} {
+		p := good
+		p.AffinityMinutes = minutes
+		if err := ValidateModelPools([]ModelPool{p}, mappings); err == nil {
+			t.Fatalf("accepted affinity duration %d", minutes)
+		}
+	}
+	for _, minutes := range []int{0, 1, 2, 3, 4, 5, 10, 55} {
+		p := good
+		p.AffinityMinutes = minutes
+		if err := ValidateModelPools([]ModelPool{p}, mappings); err != nil {
+			t.Fatalf("rejected affinity duration %d: %v", minutes, err)
+		}
+	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := ValidateModelPools(tc.pools, mappings); (err == nil) != tc.valid {

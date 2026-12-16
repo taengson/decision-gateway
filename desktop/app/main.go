@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"decision-gateway/desktop"
+	gatewayevents "decision-gateway/internal/events"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -66,6 +67,18 @@ func (s *Service) ResetVault(confirmation string) (desktop.Config, error) {
 func (s *Service) Saved() (desktop.Config, error) { return s.manager.Saved() }
 func (s *Service) Status() desktop.Status         { return s.manager.Status() }
 func (s *Service) ViewState() desktop.ViewState   { return s.manager.ViewState() }
+func (s *Service) PoolAssignments(prefix string) ([]desktop.PoolAssignment, error) {
+	return s.manager.PoolAssignments(prefix)
+}
+func (s *Service) ResetPoolAssignments(prefix string) error {
+	return s.manager.ResetPoolAssignments(prefix)
+}
+func (s *Service) PoolLoads(prefix string) ([]gatewayevents.CandidateLoad, error) {
+	return s.manager.PoolLoads(prefix)
+}
+func (s *Service) CandidateLoad(service, alias string) (gatewayevents.CandidateLoad, error) {
+	return s.manager.CandidateLoad(service, alias)
+}
 
 // OpenHistoryFolder opens only the configured local log directory.
 func (s *Service) OpenHistoryFolder() error {
