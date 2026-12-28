@@ -53,7 +53,7 @@ func modelRequest(r *http.Request, prefix string) bool {
 	}
 	path := strings.TrimPrefix(r.URL.Path, prefix)
 	switch path {
-	case "/v1/chat/completions", "/v1/completions", "/v1/responses", "/v1/embeddings", "/chat/completions", "/completions", "/responses", "/embeddings":
+	case "/v1/chat/completions", "/v1/completions", "/v1/responses", "/v1/embeddings", "/chat/completions", "/completions", "/responses", "/embeddings", "/v1/messages", "/messages":
 		return true
 	default:
 		return false

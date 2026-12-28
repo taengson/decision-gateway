@@ -1,11 +1,14 @@
 package relay
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -163,6 +166,13 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			observation.ErrorCode = "size_limit"
 		}
 		http.Error(w, msg, code)
+	}
+	failAnthropic := func(code int, kind, msg string) {
+		status = code
+		observation.Outcome = "failed"
+		observation.Stage = "gateway"
+		observation.ErrorCode = "invalid_request"
+		writeAnthropicError(w, code, kind, msg)
 	}
 	if len(g.hostMappings) > 0 && !hostScoped && g.private == nil {
 		host := config.RequestHostname(r.Host)
@@ -482,21 +492,59 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
-	if mapping.Type == "api" && !poolRequest {
-		if alias, err := rewriteModelAlias(r, mapping.Prefix, mapping.ModelAliases); err != nil {
-			var tooLarge *http.MaxBytesError
-			if errors.As(err, &tooLarge) {
-				fail(http.StatusRequestEntityTooLarge, "request too large")
-			} else {
-				fail(http.StatusBadRequest, err.Error())
-			}
+	protocol := apiProtocolUnknown
+	anthropicModel := ""
+	anthropicStream := false
+	if mapping.Type == "api" {
+		protocol = classifyAPIProtocol(r.Method, r.URL.Path, mapping.Prefix)
+		if protocol == apiProtocolAnthropicCountTokens {
+			failAnthropic(http.StatusMethodNotAllowed, "not_implemented", "Anthropic token counting is not supported")
 			return
-		} else {
-			observation.ModelAlias = alias
-			for _, item := range mapping.ModelAliases {
-				if item.Alias == alias {
-					observation.Model = item.Model
-					break
+		}
+		if protocol == apiProtocolAnthropicMessages {
+			data, err := io.ReadAll(r.Body)
+			if err != nil {
+				var tooLarge *http.MaxBytesError
+				if errors.As(err, &tooLarge) {
+					failAnthropic(http.StatusRequestEntityTooLarge, "invalid_request_error", "request too large")
+				} else {
+					failAnthropic(http.StatusBadRequest, "invalid_request_error", "invalid Anthropic request")
+				}
+				return
+			}
+			aliases := mapping.ModelAliases
+			if poolRequest {
+				aliases = nil
+			}
+			converted, alias, model, stream, err := anthropicToOpenAIRequest(data, aliases)
+			clear(data)
+			if err != nil {
+				failAnthropic(http.StatusBadRequest, "invalid_request_error", err.Error())
+				return
+			}
+			anthropicModel, anthropicStream = model, stream
+			observation.ModelAlias, observation.Model = alias, model
+			r.Body = io.NopCloser(bytes.NewReader(converted))
+			r.ContentLength = int64(len(converted))
+			r.TransferEncoding = nil
+			defer clear(converted)
+		} else if !poolRequest {
+			alias, err := rewriteModelAlias(r, mapping.Prefix, mapping.ModelAliases)
+			if err != nil {
+				var tooLarge *http.MaxBytesError
+				if errors.As(err, &tooLarge) {
+					fail(http.StatusRequestEntityTooLarge, "request too large")
+				} else {
+					fail(http.StatusBadRequest, err.Error())
+				}
+				return
+			} else {
+				observation.ModelAlias = alias
+				for _, item := range mapping.ModelAliases {
+					if item.Alias == alias {
+						observation.Model = item.Model
+						break
+					}
 				}
 			}
 		}
@@ -515,6 +563,14 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rawBase := strings.TrimSuffix(target.EscapedPath(), "/")
 	path := base + suffix
 	rawPath := rawBase + rawSuffix
+	if protocol == apiProtocolAnthropicMessages {
+		endpoint := "/v1/chat/completions"
+		if strings.HasSuffix(strings.TrimSuffix(target.Path, "/"), "/v1") {
+			endpoint = "/chat/completions"
+		}
+		path = base + endpoint
+		rawPath = rawBase + endpoint
+	}
 	if path == "" {
 		path = "/"
 		rawPath = "/"
@@ -530,6 +586,9 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			pr.Out.URL.Host = target.Host
 			pr.Out.URL.Path = path
 			pr.Out.URL.RawPath = rawPath
+			if protocol == apiProtocolAnthropicMessages {
+				pr.Out.URL.RawQuery = ""
+			}
 			pr.Out.Host = target.Host
 			if mapping.Type == "web" && mapping.RewriteOrigin {
 				rewriteWebRequestOrigin(pr.In, pr.Out, target, publicPrefix)
@@ -564,6 +623,11 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if mapping.Type == "api" {
 				pr.Out.Header.Del("Cookie")
 				pr.Out.Header.Del("Authorization")
+				if protocol == apiProtocolAnthropicMessages {
+					pr.Out.Header.Del("x-api-key")
+					pr.Out.Header.Del("anthropic-version")
+					pr.Out.Header.Del("anthropic-beta")
+				}
 				if mapping.APIKey != "" {
 					pr.Out.Header.Set("Authorization", "Bearer "+mapping.APIKey)
 				}
@@ -589,6 +653,38 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					observation.ErrorCode = "upstream_5xx"
 				} else {
 					observation.ErrorCode = "upstream_4xx"
+				}
+			}
+			if protocol == apiProtocolAnthropicMessages {
+				if status >= 400 {
+					body, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+					if readErr == nil {
+						message := strings.TrimSpace(string(body))
+						if message == "" {
+							message = http.StatusText(status)
+						}
+						encoded, _ := json.Marshal(map[string]any{"type": "error", "error": map[string]string{"type": "api_error", "message": message}})
+						replaceResponseBody(resp, encoded, "application/json")
+					}
+				} else if strings.EqualFold(strings.TrimSpace(strings.Split(resp.Header.Get("Content-Type"), ";")[0]), "text/event-stream") {
+					resp.Body = anthropicSSEBody(resp.Body, anthropicModel)
+					resp.Header.Set("Content-Type", "text/event-stream")
+					resp.Header.Del("Content-Length")
+					resp.ContentLength = -1
+				} else {
+					body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+					if readErr != nil {
+						return readErr
+					}
+					encoded, transformErr := openAIToAnthropicResponse(body)
+					clear(body)
+					if transformErr != nil {
+						return transformErr
+					}
+					replaceResponseBody(resp, encoded, "application/json")
+				}
+				if anthropicStream && status < 400 && !strings.EqualFold(strings.TrimSpace(strings.Split(resp.Header.Get("Content-Type"), ";")[0]), "text/event-stream") {
+					return fmt.Errorf("upstream did not return an Anthropic-compatible stream")
 				}
 			}
 			if g.observer != nil {
