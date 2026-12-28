@@ -16,6 +16,14 @@ Anthropic Messages API를 사용하는 클라이언트가 Gateway의 공개 경�
 - `POST /v1/messages/count_tokens`는 지원 여부와 동작을 명시적으로 정한다. 업스트림에 동등한 기능이 없을 때 정직한 오류를 반환하고, 본 요청 처리를 방해하지 않도록 클라이언트 동작을 검증한다.
 - 지원하는 Anthropic 필드와 제한을 문서화한다. 미지원 필드는 조용히 버리지 않고 명확히 거부하거나 규정된 방식으로 처리한다.
 
+## 요청에 따른 자동 처리 설계
+
+클라이언트는 기존 Anthropic 클라이언트 설정을 유지한다. Gateway는 공개 경로 뒤의 API 경로를 확인해 `/v1/messages`는 Anthropic 방식으로, `/v1/chat/completions`와 `/v1/responses`는 OpenAI 호환 방식으로 처리한다. 경로 매핑은 업스트림 서비스 선택에 사용하고, API 경로는 프로토콜 어댑터 선택에 사용한다.
+
+Anthropic 요청을 받으면 모델 이름과 등록된 서비스 설정을 바탕으로 업스트림 대상을 결정하고, 설정된 대상 API 능력에 맞춰 전달한다. OpenAI 호환 업스트림은 적합한 OpenAI 엔드포인트로 변환하며, Anthropic 호환 업스트림은 검증 후 원형 중계를 허용할 수 있다. 업스트림의 API 능력과 키는 기존 서비스 설정에 등록된 정보를 사용한다. API 경로만 보고 임의 업스트림 기능이나 모델을 추정하지 않는다.
+
+LiteLLM 참고 구현도 `/v1/messages` 전용 엔드포인트에서 Anthropic 요청을 받고 공통 요청 처리기에 `anthropic_messages` 경로 유형으로 전달한다. OpenAI 계열 대상에 대한 문서상 기본 전달은 Responses API이며, Chat Completions 경로를 쓰는 설정도 제공한다. 따라서 우리 구현은 들어오는 API 형식과 업스트림의 API 형식을 별도로 다루고, 두 형식 사이에 명시적인 어댑터를 둔다.
+
 ## 완료 확인 항목
 
 - [ ] Anthropic 형식 비스트리밍 요청이 OpenAI 호환 업스트림에서 응답을 받고 Anthropic 응답 형식으로 반환된다.
@@ -27,3 +35,10 @@ Anthropic Messages API를 사용하는 클라이언트가 Gateway의 공개 경�
 - [ ] 실제 승인된 클라이언트에서 공개 Gateway URL을 사용한 호환 테스트를 수행하고 제품·버전, 시각, 상태 코드, 요청 ID 및 판정을 기록한다.
 
 현재 확인된 LiteLLM 로그에서 `/v1/messages` 요청은 `200`으로 처리됐고, `/v1/messages/count_tokens`는 백엔드에서 `405`를 받았다. 이 기록은 실제 클라이언트가 Anthropic 경로를 사용한다는 근거이며, 자체 Gateway의 호환 완료 근거는 아니다.
+
+## 참고 구현
+
+- [LiteLLM Anthropic Messages 프록시 엔드포인트](https://github.com/BerriAI/litellm/blob/main/litellm/proxy/anthropic_endpoints/endpoints.py)는 `/v1/messages`와 `/v1/messages/count_tokens` 진입점을 정의한다.
+- [LiteLLM OpenAI 호환 업스트림 문서](https://github.com/BerriAI/litellm/blob/main/docs/providers/openai_compatible.md#calling-v1messages-anthropic-format)는 Anthropic `/v1/messages` 요청을 OpenAI Responses API로 연결하는 기본 동작과 Chat Completions 경로를 선택하는 설정을 설명한다.
+
+LiteLLM도 무설정으로 임의 요청과 임의 업스트림을 모두 자동 호환하는 것은 아니다. 모델 목록·업스트림 API 기본 주소·키와 API 경로 연결 설정이 필요하다. 우리 Gateway에서도 자동 판별은 클라이언트 측 API 종류 설정을 없애는 의미로 한정하고, 업스트림 연결 정보와 능력 등록은 유지한다.
